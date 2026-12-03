@@ -2,6 +2,7 @@
 import { tr } from '../i18n/index.js'
 
 import { nextTick, ref } from 'vue'
+import { loginUrl } from '../utils/loginRedirect.js'
 
 const dialogRef = ref(null)
 
@@ -17,7 +18,7 @@ function close() {
 
 function goToLogin() {
   close()
-  window.location.href = '/login'
+  window.location.replace(loginUrl())
 }
 
 defineExpose({ open, close })

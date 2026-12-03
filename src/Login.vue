@@ -8,6 +8,7 @@ import HumanVerificationWidget from '@/components/HumanVerificationWidget.vue'
 import { useTheme } from '@/composables/useTheme'
 import { loginProof, parseHumanVerificationConfig, requiresHumanVerification } from './utils/humanVerification.js'
 import http, { clearSessionToken } from './utils/http'
+import { loginDestination } from './utils/loginRedirect.js'
 
 const username = ref('')
 const password = ref('')
@@ -75,6 +76,13 @@ function onCardEnter() {
   }
 }
 
+async function finishLogin() {
+  const response = await http.get('/api/access')
+  if (!response.data?.success || !response.data?.data) throw new Error('missing_access_policy')
+  localStorage.setItem('username', username.value)
+  window.location.replace(loginDestination(response.data.data))
+}
+
 async function handleLogin() {
   if (isLoggingIn.value || !canLogin.value) return
 
@@ -96,9 +104,8 @@ async function handleLogin() {
     )
 
     if (response.status === 200) {
-      localStorage.setItem('username', username.value)
+      await finishLogin()
       navigating = true
-      window.location.href = '/'
       return
     }
 
@@ -135,8 +142,7 @@ async function handleTotpVerify() {
     )
 
     if (response.status === 200 && response.data?.success !== false) {
-      localStorage.setItem('username', username.value)
-      window.location.href = '/'
+      await finishLogin()
       return
     }
 

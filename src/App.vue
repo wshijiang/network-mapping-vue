@@ -12,6 +12,7 @@ import SidebarVersionUpdates from '@/components/SidebarVersionUpdates.vue'
 import SidebarConfigCheck from '@/components/SidebarConfigCheck.vue'
 import { inboxNotifications } from '@/composables/useInboxNotifications'
 import packageInfo from '../package.json'
+import { canAccessPage, defaultPage } from './utils/pageAccess.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -19,7 +20,7 @@ const navbarTitle = computed(() => tr(route.meta?.title || '仪表盘'))
 watch(navbarTitle, title => { document.title = `${title} · Network Mapping` }, { immediate: true })
 const logoutLoading = ref(false)
 const drawerOpen = ref(true)
-const activeSettingsTab = ref('system')
+const activeSettingsTab = ref('user')
 const reLoginModalRef = ref(null)
 const access = ref(null)
 const isAdmin = computed(() => access.value?.role === 1)
@@ -29,26 +30,13 @@ provide('isAdmin', readonly(isAdmin))
 const inboxUnreadCount = inboxNotifications.unreadCount
 provide('access', readonly(access))
 watch([access, () => route.path], ([policy, path]) => {
-  if (path !== '/') return
-  if (policy?.read_audit && !policy.read_results) router.replace('/audit')
-  else if (policy?.create_scan && !policy.read_results) router.replace('/create_scan')
+  if (policy && path === '/' && !canAccessPage(policy, path)) router.replace(defaultPage(policy))
 })
-const canOpenPage = computed(() => {
-  const permissions = access.value
-  if (!permissions) return false
-  const path = route.path
-  if (route.name === 'backup-management') return canManageBackups.value
-  if (path === '/setting/product-rules' && !isAdmin.value) return false
-  if (path.startsWith('/scanner') && !isAdmin.value) return false
-  if (path === '/create_scan') return permissions.create_scan
-  if (unrestricted.value) return true
-  if (path === '/user/info' || path === '/user/security') return true
-  if (path === '/audit') return permissions.read_audit
-  if (path === '/' || path === '/task' || path.startsWith('/task/') || path.startsWith('/analysis/')) {
-    return permissions.read_results && path !== '/analysis/performance'
-  }
-  return false
-})
+watch([isAdmin, () => route.path], ([admin, path]) => {
+  activeSettingsTab.value = admin && !['/user/info', '/user/security', '/notifications'].includes(path)
+    ? 'system' : 'user'
+}, { immediate: true })
+const canOpenPage = computed(() => canAccessPage(access.value, route.path))
 const frontendVersion = packageInfo.version
 const serverVersion = ref('')
 const maintenanceStatus = ref(null)
@@ -104,7 +92,10 @@ async function loadCurrentRole() {
   try {
     const response = await http.get('/api/access')
     access.value = response.data?.data || null
-    if (isAdmin.value) await loadMaintenanceStatus()
+    if (isAdmin.value) {
+      await loadMaintenanceStatus()
+      if (!serverVersion.value) await loadServerVersion()
+    }
     else maintenanceStatus.value = null
     if (unrestricted.value) inboxNotifications.start()
     else inboxNotifications.stop()
@@ -184,7 +175,6 @@ function toggleSettingsMenu() {
 onMounted(() => {
   window.addEventListener('session-expired', onSessionExpired)
   loadCurrentRole()
-  loadServerVersion()
   maintenanceRefreshTimer = window.setInterval(loadCurrentRole, 30000)
 })
 
@@ -273,7 +263,7 @@ async function handleLogout() {
     <div class="drawer-side is-drawer-close:overflow-visible rounded-tr-xl rounded-br-xl border-r-2 border-r-base-300">
       <label for="my-drawer-4" aria-label="close sidebar" class="drawer-overlay"></label>
       <div class="flex min-h-full flex-col items-start bg-base-100 is-drawer-close:w-14 is-drawer-open:w-52">
-        <ul v-if="activeSettingsTab === 'system'" class="menu w-full grow">
+        <ul v-if="access && (activeSettingsTab === 'system' || !isAdmin)" class="menu w-full" :class="{ grow: isAdmin }">
           <li v-if="access?.read_results">
             <router-link exact-active-class="active" class="is-drawer-close:tooltip is-drawer-close:tooltip-right" :data-tip="tr(&quot;仪表盘&quot;)" to="/">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke="currentColor" class="my-1.5 inline-block size-4"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
@@ -578,7 +568,7 @@ async function handleLogout() {
             </Transition>
           </li>
 
-          <li v-if="unrestricted">
+          <li v-if="isAdmin">
             <button
               type="button"
               class="is-drawer-close:tooltip is-drawer-close:tooltip-right bg-transparent hover:bg-base-200 focus-visible:bg-base-200"
@@ -667,7 +657,7 @@ async function handleLogout() {
           </li>
         </ul>
 
-        <ul v-else class="menu w-full grow">
+        <ul v-if="access && activeSettingsTab === 'user'" class="menu w-full grow">
           <li>
             <router-link active-class="active" exact-active-class="active" class="is-drawer-close:tooltip is-drawer-close:tooltip-right" :data-tip="tr(&quot;个人信息&quot;)" to="/user/info">
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="my-1.5 inline-block size-4"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -693,13 +683,14 @@ async function handleLogout() {
 
         <SidebarConfigCheck v-if="isAdmin" :expanded="drawerOpen" />
         <SidebarVersionUpdates
+          v-if="isAdmin"
           class="w-full px-4 pb-1 is-drawer-close:px-2"
           :expanded="drawerOpen"
           :frontend-version="frontendVersion"
           :server-version="serverVersion"
           @expand="drawerOpen = true"
         />
-        <div class="w-full is-drawer-close:hidden">
+        <div v-if="isAdmin" class="w-full is-drawer-close:hidden">
           <div class="divider my-0 px-4 text-xs opacity-60">{{ tr("版本信息") }}</div>
           <div class="flex items-center justify-between px-4 pb-2 text-xs opacity-70">
             <span class="whitespace-nowrap">{{ tr("前端 v") }}{{ frontendVersion }}</span>
@@ -708,29 +699,30 @@ async function handleLogout() {
         </div>
 
         <div class="w-full px-2 pb-2 is-drawer-close:px-1">
-          <div class="tabs tabs-box w-full is-drawer-close:flex is-drawer-close:flex-col is-drawer-close:items-center is-drawer-open:grid is-drawer-open:grid-cols-2">
+          <div class="tabs tabs-box w-full is-drawer-close:flex is-drawer-close:flex-col is-drawer-close:items-center is-drawer-open:grid" :class="isAdmin ? 'is-drawer-open:grid-cols-2' : 'is-drawer-open:grid-cols-1'">
             <button
+              v-if="isAdmin"
               type="button"
               class="tab w-full min-w-0 justify-center px-0 is-drawer-close:flex-none"
               :class="{ 'tab-active': activeSettingsTab === 'system' }"
-              :aria-label="tr(&quot;系统设置&quot;)"
+              :aria-label="tr(&quot;系统&quot;)"
               @click="activeSettingsTab = 'system'"
             >
               <span class="flex min-w-0 items-center justify-center gap-1 overflow-hidden">
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4 shrink-0"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
-                <span class="is-drawer-close:hidden whitespace-nowrap">{{ tr("系统设置") }}</span>
+                <span class="is-drawer-close:hidden whitespace-nowrap">{{ tr("系统") }}</span>
               </span>
             </button>
             <button
               type="button"
               class="tab w-full min-w-0 justify-center px-0 is-drawer-close:flex-none"
               :class="{ 'tab-active': activeSettingsTab === 'user' }"
-              :aria-label="tr(&quot;用户设置&quot;)"
+              :aria-label="tr(&quot;用户&quot;)"
               @click="activeSettingsTab = 'user'"
             >
               <span class="flex min-w-0 items-center justify-center gap-1 overflow-hidden">
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4 shrink-0"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                <span class="is-drawer-close:hidden whitespace-nowrap">{{ tr("用户设置") }}</span>
+                <span class="is-drawer-close:hidden whitespace-nowrap">{{ tr("用户") }}</span>
               </span>
             </button>
           </div>

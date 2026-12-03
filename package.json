@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:auth": "node --test src/Login.test.js src/utils/loginRedirect.test.js src/utils/frontendDeployment.test.js",
     "test:human-verification": "node --test src/utils/humanVerification.test.js src/utils/humanVerificationSettings.test.js",
     "dev": "vite",
     "build": "vite build",

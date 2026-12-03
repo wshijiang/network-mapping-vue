@@ -2009,6 +2009,7 @@
   "开放平台权限": "Open platform permissions",
   "开发者（移除额外权限）": "Developer (remove extra permissions)",
   "平台管理员沿用原管理员角色。此操作只调整开放平台权限。": "Platform administrators retain their administrator role. This only changes open platform permissions.",
+  "系统": "System",
   "用户": "User",
   "开放平台角色": "Open platform role",
   "外部接入": "External integration",
