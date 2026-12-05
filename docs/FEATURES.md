@@ -153,11 +153,19 @@ CSV 导出同步包含系统字段、状态、置信度、判断对象、证据�
 
 ## 扩展服务协议识别
 
-IP/CIDR 的“服务识别”与“全部”可选 DNS TCP、DoT、DoH、VNC、Modbus TCP、EtherNet/IP、经典 S7comm、OPC UA、MQTT/MQTTS。按协议展示 TLS 服务名/DoH 路径/公开 CA、Unit ID、TSAP 或 MQTT 版本；沿用现有 daisyUI 控件和样式。
+IP/CIDR 的「服务识别」与「全部」可自动识别 DNS TCP、DoT、DoH、VNC、Modbus TCP、EtherNet/IP、经典 S7comm、OPC UA、MQTT/MQTTS。按协议展示 TLS 服务名、DoH 路径、公开 CA、Unit ID、TSAP 或 MQTT 版本。
 
-新增独立“UDP 服务识别”模式，自动协议集、显式端口并限制地址/端口预算。早期的“UDP 被动识别”模式已随扫描模式收敛移除，创建页不再提供；历史被动结果仍按实际来源只读展示。
+在「服务识别 → 指定 TCP 协议」可勾选 LDAP、LDAPS、AMQP、AMQPS、SQL Server (TDS) 或 RPCbind。勾选后仅识别所选协议，填写明确的端口，例如 TDS 的 `1433` 或 RPCbind 的 `111`。LDAPS 和 AMQPS 可在高级识别参数中填写服务名和公开 CA。选择合适的扫描节点后，可先预览分配再创建任务。
 
-节点筛选、预览和服务端领取同时校验协议及 `max_service_probes`。搜索/任务/资产共享 daisyUI 服务徽标和转义证据，显示 MQTT 认证拒绝及历史被动来源；资产历史请求带传输协议，表格键区分 TCP/UDP 同端口。服务版本不是产品版本，识别不等同于漏洞或授权访问判断。
+TCP 默认自动识别 TDS、RPCbind、LDAP、AMQP 和 Elasticsearch 兼容 Transport 等协议。默认 `adaptive` 对未确认端点逐轮尝试候选，确认服务后停止。扫描器配置中的默认预算为 38，单次探测默认超时为 10 秒。阶段超时影响的端点会显示「识别未完成」，已识别服务仍可查看。
+
+在创建页选择「UDP 服务识别」，填写常用或自定义端口。DNS、EtherNet/IP、BACnet/IP（仅 IPv4）、SNMPv3、CoAP、RPCbind UDP、SQL Browser、HTTP/3、QUIC、DTLS 和 TFTP 默认勾选，NTP 和 STUN 可单独勾选。控制台按显示顺序提交已勾选协议，扫描节点在每个 IP 与 UDP 端口上确认首个服务后跳过剩余协议。任务最多接受 256 个地址和 32 个 UDP 端口。历史被动 UDP 结果仍可查看。
+
+HTTP/3、QUIC、DTLS 或 Elasticsearch 兼容 Transport 的证书签给域名时，在「高级识别参数」填写 TLS 服务名。内部 CA 签发的证书可追加公开 CA。证据详情展示 QUIC 协商的 ALPN、DTLS 版本、TFTP 应答码或 Elasticsearch Transport 的线协议版本。
+
+节点筛选、预览和服务端领取同时校验协议及 `max_service_probes`。搜索、任务和资产共享 daisyUI 服务徽标及证据详情，例如 CoAP 的响应码、TDS 的加密模式和 SQL Browser 的实例数。资产历史请求带传输协议，表格键区分 TCP 与 UDP。
+
+Web 技术栈支持查看 OpenSearch 及响应声明的版本，可用 `tech = opensearch` 搜索。
 
 配套升级要求 IPC 3 Worker 和新的服务端协议端点投影；旧部署须停服重建。准确协议子集、任务 JSON、限制和回滚步骤见[服务协议识别与部署](https://github.com/wshijiang/network-mapping/blob/main/docs/SERVICE_PROTOCOLS.md)。当前未完成真实设备或线上发布验收。
 

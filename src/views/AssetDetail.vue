@@ -689,7 +689,7 @@ onMounted(() => {
                       <td v-else-if="column.key === 'service'">
                         <div class="flex items-center gap-1.5">
                           <AssetFavicon v-if="port.favicon" :ip="summary.ip" :port="port.port" :protocol="port.protocol" :icon-md5="port.icon_md5" :size="16" />
-                          <div>{{ port.protocol || '-' }}<span v-if="port.service"> · <ServiceLabel :service="port.service" :data="port.data" :products="port.products || []" :identification="port.product_identification" /></span><ServiceProducts v-else :products="port.products || []" :identification="port.product_identification" compact /></div>
+                          <div>{{ port.protocol || '-' }}<span v-if="port.service || port.data?.service_detection_status === 'incomplete'"> · <ServiceLabel :service="port.service" :data="port.data" :products="port.products || []" :identification="port.product_identification" /></span><ServiceProducts v-else :products="port.products || []" :identification="port.product_identification" compact /></div>
                         </div>
                         <div v-if="port.service_stale" class="mt-1 text-xs text-warning">{{ tr("服务信息早于最近端口观察") }}</div>
                       </td>
@@ -777,7 +777,7 @@ onMounted(() => {
                 <td class="whitespace-nowrap">{{ formatTime(item.observed_at) }}</td>
                 <td><span class="badge badge-outline">{{ item.kind === 'service' ? tr("服务") : tr("端口") }}</span></td>
                 <td>{{ item.state }}</td>
-                <td>{{ item.protocol || '-' }}<span v-if="item.service"> · <ServiceLabel :service="item.service" :data="item.data" :products="item.products || []" :identification="item.product_identification" /></span><ServiceProducts v-else :products="item.products || []" :identification="item.product_identification" compact /></td>
+                <td>{{ item.protocol || '-' }}<span v-if="item.service || item.data?.service_detection_status === 'incomplete'"> · <ServiceLabel :service="item.service" :data="item.data" :products="item.products || []" :identification="item.product_identification" /></span><ServiceProducts v-else :products="item.products || []" :identification="item.product_identification" compact /></td>
                 <td>{{ item.source }}</td>
                 <td>{{ item.scanner_name || '-' }}</td>
                 <td><a class="link font-mono text-xs" :href="`/task/${item.task_id}`">{{ item.task_id.slice(0, 8) }}</a></td>

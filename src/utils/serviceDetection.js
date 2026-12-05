@@ -1,3 +1,13 @@
+export const tcpInventoryServices = [
+  { value: 'ldap', label: 'LDAP', port: 389 },
+  { value: 'ldaps', label: 'LDAPS', port: 636, tls: true },
+  { value: 'amqp', label: 'AMQP', port: 5672 },
+  { value: 'amqps', label: 'AMQPS', port: 5671, tls: true },
+  { value: 'mssql', label: 'SQL Server (TDS)', port: 1433 },
+  { value: 'rpcbind', label: 'RPCbind', port: 111 },
+  { value: 'elasticsearch_transport', label: 'Elasticsearch-compatible Transport', port: 9300, tls: true }
+]
+
 export const nativeServices = [
   { value: 'dns', label: 'DNS TCP' },
   { value: 'vnc', label: 'VNC' },
@@ -8,12 +18,23 @@ export const nativeServices = [
   { value: 's7', label: 'S7' },
   { value: 'opcua', label: 'OPC UA TCP' },
   { value: 'mqtt', label: 'MQTT' },
-  { value: 'mqtts', label: 'MQTTS' }
+  { value: 'mqtts', label: 'MQTTS' },
+  ...tcpInventoryServices
 ]
 export const udpServices = [
-  { value: 'dns_udp', label: 'DNS UDP' },
-  { value: 'enip_udp', label: 'EtherNet/IP UDP' },
-  { value: 'bacnet', label: 'BACnet/IP' }
+  { value: 'dns_udp', label: 'DNS UDP', port: 53 },
+  { value: 'enip_udp', label: 'EtherNet/IP UDP', port: 44818 },
+  { value: 'bacnet', label: 'BACnet/IP', port: 47808 },
+  { value: 'ntp', label: 'NTP', port: 123, optIn: true },
+  { value: 'stun', label: 'STUN', port: 3478, optIn: true },
+  { value: 'snmp', label: 'SNMPv3', port: 161 },
+  { value: 'coap', label: 'CoAP', port: 5683 },
+  { value: 'rpcbind_udp', label: 'RPCbind UDP', port: 111 },
+  { value: 'sql_browser', label: 'SQL Browser', port: 1434 },
+  { value: 'http3', label: 'HTTP/3', port: 443, tls: true },
+  { value: 'quic', label: 'QUIC', port: 853, tls: true },
+  { value: 'dtls', label: 'DTLS', port: 5684, tls: true },
+  { value: 'tftp', label: 'TFTP', port: 69 }
 ]
 // Retired passive-UDP protocols; kept only so historical results and old
 // scanner capabilities still render a friendly label.
@@ -23,15 +44,16 @@ const retiredPassiveServices = [
 ]
 const protocols = [...nativeServices, ...udpServices, ...retiredPassiveServices]
 export function automaticServiceRequirements(profile) {
-  if (profile === 'udp_inventory') return udpServices.map(service => service.value)
+  if (profile === 'udp_inventory') return udpServices.filter(service => !service.optIn).map(service => service.value)
   return []
 }
 
 export function automaticProbeOptions(profile, values = {}) {
-  if (!['service_inventory', 'vulnerability_scan'].includes(profile)) return {}
+  if (!['service_inventory', 'vulnerability_scan', 'udp_inventory'].includes(profile)) return {}
   const options = {}
   if (values.serverName?.trim()) options.server_name = values.serverName.trim()
   if (values.caPem?.trim()) options.tls_ca_pem = values.caPem.trim()
+  if (profile === 'udp_inventory') return options
   if (values.dohPath?.trim() && values.dohPath.trim() !== '/dns-query') options.doh_path = values.dohPath.trim()
   if (Number(values.modbusUnitId ?? 1) !== 1) options.modbus_unit_id = Number(values.modbusUnitId)
   if (Number(values.s7Tsap ?? 258) !== 258) options.s7_tsap = Number(values.s7Tsap)
