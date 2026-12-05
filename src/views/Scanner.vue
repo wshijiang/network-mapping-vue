@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { formatDateTime as formatSystemDateTime } from '../i18n/time.js'
@@ -160,12 +161,15 @@ const pagedScannerList = computed(() => {
 
 const pageNumbers = computed(() => Array.from({ length: totalPages.value }, (_, i) => i + 1))
 
+let disposed = false
+
 async function loadScanners({ silent = false } = {}) {
   if (isLoadingData.value) return
   isLoadingData.value = true
 
   try {
     const response = await http.get('/api/scanner/list')
+    if (disposed) return
     const data = response.data?.data
     if (response.data?.success !== true || !Array.isArray(data)) {
       throw new Error(tr("服务器未返回有效扫描器列表"))
@@ -175,6 +179,7 @@ async function loadScanners({ silent = false } = {}) {
     initialLoadFailed.value = false
     if (currentPage.value > totalPages.value) currentPage.value = totalPages.value
   } catch (error) {
+    if (disposed) return
     console.error('load scanners failed', error)
     initialLoadFailed.value = scannerList.value.length === 0
     if (!silent) pushAlert('error', tr("加载扫描器失败"), tr("请稍后重试。"))
@@ -229,14 +234,14 @@ function changePage(page) {
   currentPage.value = page
 }
 
-let refreshTimer
 
 onMounted(() => {
   loadScanners()
-  refreshTimer = window.setInterval(() => loadScanners({ silent: true }), 30000)
 })
 
-onBeforeUnmount(() => window.clearInterval(refreshTimer))
+
+useResourceEvents('/api/scanner/list/events', () => loadScanners({ silent: true }), { busy: () => isLoadingData.value })
+onBeforeUnmount(() => { disposed = true })
 </script>
 
 <template>

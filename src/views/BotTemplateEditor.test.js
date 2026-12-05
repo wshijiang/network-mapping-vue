@@ -18,8 +18,9 @@ function deferred() { let resolve; const promise = new Promise(done => { resolve
 function createPage(request = async () => response(initial), post = async () => response({htmlBody:'sample'}), provider = 'feishu', initialEvent = '', {confirm = () => true, eventVariants = []} = {}) {
   let dispose
   let exposed
-  const events = []
+  const events = [], observations = []
   const page = localizedVm(`${code}\n;({load,apply,act,refreshPreview,source,saved,detail,preview,previewDocument,previewError,error,hasUnsavedChanges,sendTest,channelId,channels,loadChannels,sampleSeverity,testDelivery,testNotice,selectEvent,event,selectStateFromDropdown,confirmDialog})`, {
+    useResourceEvents: (url, refresh, options) => observations.push({ url, refresh, options }),
     computed, nextTick, ref, shallowRef, watch, useId: () => 'bot-template-test', notificationEvents, providerLabel, deliveryReason, AbortController,
     defineProps: () => ({provider, initialEvent, eventVariants}), defineExpose: value => { exposed = value }, defineEmits: () => (...args) => events.push(args),
     http:Object.assign(request,{post}), setTimeout, clearTimeout,
@@ -27,7 +28,7 @@ function createPage(request = async () => response(initial), post = async () => 
     useUnsavedChanges:()=>{}, onMounted:()=>{}, onBeforeUnmount:fn=>{dispose=fn}, window:{confirm},
   })
   page.confirmDialog.value = { ask: async () => confirm() }
-  return {...page,events,exposed,dispose:()=>dispose()}
+  return {...page,events,observations,exposed,dispose:()=>dispose()}
 }
 
 test('both bot state dropdowns load the selected template and revert selection when unsaved changes are kept', async () => {
@@ -217,3 +218,20 @@ function localizedVm(code, context, options) {
   i18n.global.locale.value = 'zh-CN'
   return vm.runInNewContext(code, { tr, ...context }, options)
 }
+
+
+test('template test observes only the current pending delivery and stops at its terminal status', async () => {
+  let sent = false
+  const p = createPage(async config => config.method === 'POST'
+    ? response({ delivery_id: 'active-delivery' })
+    : response({ id: 'active-delivery', status: sent ? 'sent' : 'pending' }))
+  p.apply(initial)
+  p.channelId.value = 'channel-1'
+  await p.sendTest()
+  assert.equal(p.observations[0].url(), '/api/notifications/deliveries/active-delivery/events')
+  sent = true
+  await p.observations[0].refresh()
+  assert.equal(p.testDelivery.value.status, 'sent')
+  assert.equal(p.observations[0].url(), null)
+  p.dispose()
+})

@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppAlert from '@/components/AppAlert.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -43,7 +44,6 @@ const packageEditor = ref(null)
 const packageText = ref('')
 const packageError = ref('')
 const editorInitial = ref('')
-let timer
 let disposed = false
 let statusEpoch = 0
 const requests = new AbortController()
@@ -94,7 +94,7 @@ async function load() {
   catch (error) { fail(error) }
   finally { loading.value = false }
 }
-async function poll() {
+async function refreshProgress() {
   try {
     if (!busy.value && !loading.value && status.value && window.document.visibilityState !== 'hidden') {
       const expectedEpoch = statusEpoch
@@ -105,7 +105,6 @@ async function poll() {
       }
     }
   } catch { /* Keep edits available; manual reload reports connection errors. */ }
-  if (!disposed) timer = setTimeout(poll, 5000)
 }
 async function saveDraft() {
   if (busy.value || conflict.value || !document.value) return false
@@ -251,8 +250,9 @@ async function closePackage() {
   packageOpen.value = false; packageEditor.value.close()
 }
 useUnsavedChanges(unsaved, async () => { if (editorDirty.value || packageOpen.value) return false; return saveDraft() }, confirmDialog)
-onMounted(async () => { await load(); if (!disposed) timer = setTimeout(poll, 5000) })
-onBeforeUnmount(() => { disposed = true; clearTimeout(timer); requests.abort() })
+onMounted(load)
+onBeforeUnmount(() => { disposed = true; requests.abort() })
+useResourceEvents(`${endpoint}/status/events`, () => status.value ? refreshProgress() : load(), { busy: () => busy.value || loading.value })
 </script>
 
 <template>

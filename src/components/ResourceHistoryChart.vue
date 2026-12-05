@@ -1,15 +1,14 @@
 <script setup>
+import { useRollingHistory } from '@/composables/useRollingHistory'
 import { tr } from '../i18n/index.js'
 
 import { useChartTheme } from '@/composables/useChartTheme'
 import ChartCsvExport from '@/components/ChartCsvExport.vue'
 import { formatTime as formatSystemClock, toLocalInputValue as systemInputValue, parseSystemDate } from '../i18n/time.js'
-import axios from 'axios'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, shallowRef, useId } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import SystemMaintenanceTooltip from '@/components/SystemMaintenanceTooltip.vue'
 import { formatChartTooltipTime, renderChartTooltip } from '@/utils/chartTooltip'
-import http from '@/utils/http'
 import { buildSystemMaintenanceAnnotations, loadSystemMaintenanceHistory, useSystemMaintenanceAnnotations } from '@/utils/systemMaintenanceAnnotations'
 
 const formFieldId = useId()
@@ -57,17 +56,9 @@ const range = ref('30m')
 const granularity = ref('auto')
 const customStart = ref(initialCustomRange.start)
 const customEnd = ref(initialCustomRange.end)
-const points = ref([])
+const points = shallowRef([])
 const meta = ref(null)
-const loading = ref(false)
-const failed = ref(false)
-const hasLoaded = ref(false)
-const lastUpdatedAt = ref(null)
 const { maintenanceAnnotations, maintenanceChartRef, maintenanceTooltip, showMaintenanceTooltip, hideMaintenanceTooltip, applyMaintenanceAnnotations } = useSystemMaintenanceAnnotations()
-
-let requestController = null
-let refreshTimer = null
-let requestVersion = 0
 
 function selectedRangeMilliseconds() {
   if (range.value !== 'custom') {
@@ -125,9 +116,9 @@ function buildRequestParams() {
   }
 }
 
-async function loadMaintenanceAnnotations(params, version) {
+async function loadMaintenanceAnnotations(params, isCurrent) {
   const history = await loadSystemMaintenanceHistory()
-  if (version !== requestVersion) return
+  if (!isCurrent()) return
   maintenanceAnnotations.value = buildSystemMaintenanceAnnotations(history, {
     startAt: params.start_at,
     endAt: params.end_at,
@@ -136,7 +127,21 @@ async function loadMaintenanceAnnotations(params, version) {
   })
 }
 
-async function loadHistory({ silent = false } = {}) {
+const { apply, loading, failed, hasLoaded, lastUpdatedAt } = useRollingHistory('/api/data/system-resource-history', {
+  update(nextPoints, nextMeta) {
+    points.value = nextPoints
+    meta.value = nextMeta
+  },
+  failedToLoad(error) {
+    emit('error', {
+      get title() { return tr("资源趋势加载失败") },
+      description: error.response?.data?.message || tr("请检查网络连接或服务器运行状态。"),
+    })
+  },
+  updateAnnotations: loadMaintenanceAnnotations,
+})
+
+function loadHistory() {
   let params
   try {
     params = buildRequestParams()
@@ -144,43 +149,7 @@ async function loadHistory({ silent = false } = {}) {
     emit('error', { get title() { return tr("资源趋势查询失败") }, description: error.message })
     return
   }
-
-  const version = ++requestVersion
-  requestController?.abort()
-  requestController = new AbortController()
-  loading.value = true
-  try {
-    const response = await http.get('/api/data/system-resource-history', {
-      params,
-      signal: requestController.signal
-    })
-    const responsePoints = response.data?.data?.points
-    if (response.data?.success !== true || !Array.isArray(responsePoints)) {
-      throw new Error(tr("服务器未返回有效的资源趋势数据。"))
-    }
-    if (version !== requestVersion) return
-    points.value = responsePoints
-    meta.value = response.data.meta || null
-    failed.value = false
-    hasLoaded.value = true
-    lastUpdatedAt.value = new Date()
-    void loadMaintenanceAnnotations(params, version)
-  } catch (error) {
-    if (version !== requestVersion || axios.isCancel(error)) return
-    console.error('load resource history failed', error)
-    failed.value = !hasLoaded.value
-    if (!silent) {
-      emit('error', {
-        get title() { return tr("资源趋势加载失败") },
-        description: error.response?.data?.message || tr("请检查网络连接或服务器运行状态。")
-      })
-    }
-  } finally {
-    if (version === requestVersion) {
-      loading.value = false
-      requestController = null
-    }
-  }
+  apply(params, range.value === 'custom' ? null : range.value, selectedRangeMilliseconds())
 }
 
 const hasMetrics = computed(() =>
@@ -329,18 +298,7 @@ const statusLabel = computed(() => {
   return tr("粒度 {0} · {1} 个时间点 · {2} 个样本 · 更新于 {3}", [granularityLabel, points.value.length, totalSamples.value.toLocaleString('zh-CN'), formatSystemClock(lastUpdatedAt.value)])
 })
 
-onMounted(() => {
-  loadHistory()
-  refreshTimer = window.setInterval(() => {
-    if (range.value !== 'custom') loadHistory({ silent: true })
-  }, 60_000)
-})
-
-onBeforeUnmount(() => {
-  requestVersion += 1
-  requestController?.abort()
-  if (refreshTimer) window.clearInterval(refreshTimer)
-})
+onMounted(loadHistory)
 </script>
 
 <template>

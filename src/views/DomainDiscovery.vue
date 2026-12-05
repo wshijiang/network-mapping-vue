@@ -4,6 +4,7 @@ import { tr } from '../i18n/index.js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http from '@/utils/http'
+import { useResourceEvents } from '@/composables/useResourceEvents.js'
 import IntelLookup from '@/components/IntelLookup.vue'
 import DomainDiscoveryProxyCard from './DomainDiscoveryProxyCard.vue'
 import DomainDiscoveryCertificate from '@/components/DomainDiscoveryCertificate.vue'
@@ -15,7 +16,7 @@ const jobs = ref([]), activeId = ref(''), evidence = ref(null), excluded = ref([
 const error = ref(''), notice = ref(''), search = ref(''), relationFilter = ref(''), page = ref(0), relations = ref(null)
 const pagination = ref(null), pageLoading = ref(false)
 const requests = new AbortController()
-let timer, filterTimer, pageRequests, disposed = false, requestVersion = 0
+let filterTimer, pageRequests, disposed = false, requestVersion = 0
 const activeJob = ref(null)
 const active = computed(() => ['pending', 'running'].includes(activeJob.value?.status))
 const candidates = computed(() => evidence.value?.candidates || relations.value?.candidates || [])
@@ -141,22 +142,37 @@ async function openRelations(domain) {
   } catch (e) { if (requestVersion === version) fail(e) } finally { if (requestVersion === version) loading.value = false }
 }
 watch(() => route.params.domain, domain => { if (domain) openRelations(String(domain)) }, { immediate: true })
-async function poll() {
+useResourceEvents('/api/domain-discovery/jobs/events', async () => {
   if (disposed) return
-  if (active.value && document.visibilityState !== 'hidden') {
-    const id = activeId.value, version = requestVersion
-    await loadJobs()
-    if (!disposed && requestVersion === version) await openJob(id)
+  await loadJobs()
+  if (!disposed && activeId.value) await refreshActiveJob()
+})
+
+async function refreshActiveJob() {
+  const id = activeId.value, version = requestVersion
+  try {
+    const { data } = await http.get(`/api/domain-discovery/jobs/${id}`, { signal: requests.signal })
+    if (disposed || version !== requestVersion || id !== activeId.value) return
+    activeJob.value = data.data
+    error.value = ''
+    if (['succeeded', 'partial'].includes(data.data?.status) && !pageLoading.value) {
+      pageRequests?.abort()
+      const controller = new AbortController()
+      pageRequests = controller
+      const response = await requestResults(id, page.value, controller.signal)
+      if (!disposed && !controller.signal.aborted && version === requestVersion && id === activeId.value) applyResult(response.data.data)
+    }
+  } catch (e) {
+    if (!disposed && version === requestVersion && id === activeId.value) fail(e)
   }
-  if (!disposed) timer = setTimeout(poll, 3000)
 }
+
 onMounted(async () => {
   await loadJobs()
   if (disposed) return
   if (route.query.job && !route.params.domain) await openJob(String(route.query.job))
-  if (!disposed) timer = setTimeout(poll, 3000)
 })
-onBeforeUnmount(() => { disposed = true; requestVersion++; requests.abort(); pageRequests?.abort(); clearTimeout(timer); clearTimeout(filterTimer) })
+onBeforeUnmount(() => { disposed = true; requestVersion++; requests.abort(); pageRequests?.abort(); clearTimeout(filterTimer) })
 </script>
 
 <template>

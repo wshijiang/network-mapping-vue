@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
@@ -53,7 +54,6 @@ let disposed = false
 let timer
 let previewSequence = 0
 let previewAbort
-let testTimer
 let testSequence = 0
 const requests = new Set()
 const clone = value => JSON.parse(JSON.stringify(value))
@@ -99,7 +99,6 @@ async function selectEvent(value) {
   clearTimeout(timer)
   previewAbort?.abort()
   previewSequence++
-  clearTimeout(testTimer)
   testSequence++
   testDelivery.value = null
   testNotice.value = ''
@@ -152,7 +151,7 @@ async function loadChannels() {
     if (!channels.value.some(c => c.id === channelId.value)) channelId.value = channels.value[0]?.id || ''
   } catch (e) { if (!disposed) channelError.value = e.response?.data?.message || tr("测试渠道加载失败") }
 }
-async function pollTest(id, sequence, attempt = 0) {
+async function loadTestDelivery(id, sequence) {
   if (disposed || sequence !== testSequence) return
   try {
     const value = await request('GET',`/api/notifications/deliveries/${id}`)
@@ -160,8 +159,6 @@ async function pollTest(id, sequence, attempt = 0) {
     testDelivery.value = value
     if (value.status === 'sent') testNotice.value = tr("测试消息已发送，请在实际客户端检查样式。")
     else if (['failed','cancelled'].includes(value.status)) testNotice.value = tr("测试投递{0}：{1}", [value.status === 'failed' ? '失败' : '已取消', deliveryReason(value.last_error)])
-    else if (attempt < 29) testTimer = setTimeout(() => pollTest(id,sequence,attempt+1),2000)
-    else testNotice.value = tr("测试仍在排队或重试，请前往通知渠道的投递记录查看。")
   } catch (e) {
     if (!disposed && sequence === testSequence) testNotice.value = tr("测试已入队，暂时无法读取状态，请在通知渠道的投递记录查看。")
   }
@@ -169,7 +166,6 @@ async function pollTest(id, sequence, attempt = 0) {
 async function sendTest() {
   if (testing.value || busy.value || loading.value || !channelId.value || !detail.value) return
   testing.value = true
-  clearTimeout(testTimer)
   const sequence = ++testSequence
   testNotice.value = ''
   testDelivery.value = null
@@ -178,7 +174,7 @@ async function sendTest() {
     if (disposed || sequence !== testSequence) return
     testNotice.value = tr("测试已入队，正在等待投递结果。")
     testDelivery.value = {id:value.delivery_id,status:'pending'}
-    await pollTest(value.delivery_id,sequence)
+    await loadTestDelivery(value.delivery_id,sequence)
   } catch (e) {
     if (!disposed && sequence === testSequence) testNotice.value = e.response?.data?.message || e.message || tr("测试发送失败")
   } finally { if (!disposed) testing.value = false }
@@ -239,10 +235,12 @@ onBeforeUnmount(() => {
   clearTimeout(timer)
   previewSequence++
   previewAbort?.abort()
-  clearTimeout(testTimer)
   testSequence++
   requests.forEach(c => c.abort())
 })
+useResourceEvents(() => testDelivery.value?.id && !['sent', 'failed', 'cancelled'].includes(testDelivery.value.status)
+  ? `/api/notifications/deliveries/${testDelivery.value.id}/events` : null,
+  () => loadTestDelivery(testDelivery.value.id, testSequence), { busy: () => testing.value })
 </script>
 
 <template>

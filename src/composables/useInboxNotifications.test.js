@@ -38,55 +38,44 @@ function fakeHttp(overrides = {}) {
   return client
 }
 
+function createTestInbox(options) { return createInboxNotifications({ observe: () => () => {}, ...options }) }
+
 const visibility = { hidden: false, addEventListener() {}, removeEventListener() {} }
 
-test('start polls unread counts, backs off on failure and stops cleanly', async () => {
-  const timers = fakeTimers()
-  let failures = 0
-  const httpClient = fakeHttp({
-    get: url => {
-      if (url.endsWith('/unread-count') && failures < 3) {
-        failures += 1
-        throw new Error('network')
-      }
-      return { data: { success: true, data: { count: 5, by_category: { task: 5 } } } }
-    },
-  })
-  const inbox = createInboxNotifications({ httpClient, timers, visibility })
-  await inbox.start()
-  assert.equal(inbox.unreadCount.value, 0)
-  assert.deepEqual(timers.delays(), [60000])
-  await timers.tick()
-  assert.deepEqual(timers.delays(), [120000])
-  await timers.tick()
-  assert.deepEqual(timers.delays(), [120000])
-  await timers.tick()
-  assert.equal(inbox.unreadCount.value, 5)
-  assert.equal(inbox.byCategory.value.task, 5)
-  assert.deepEqual(timers.delays(), [30000])
+test('start observes only the current user inbox and stop releases the subscription', async () => {
+  const httpClient = fakeHttp()
+  let refresh, path, stops = 0, opens = 0
+  const inbox = createInboxNotifications({ httpClient, observe: (url, callback) => {
+    opens++; path = url; refresh = callback; return () => { stops++ }
+  } })
+  await inbox.start(); await inbox.start()
+  assert.equal(opens, 1)
+  assert.equal(path, '/api/inbox/events')
+  assert.equal(inbox.unreadCount.value, 3)
+  const previous = httpClient.calls.length
+  await refresh()
+  assert.equal(httpClient.calls.length, previous + 1)
   inbox.stop()
-  assert.equal(timers.size(), 0)
+  assert.equal(stops, 1)
   assert.equal(inbox.unreadCount.value, 0)
   assert.deepEqual(inbox.recent.value, [])
 })
 
-test('hidden document skips polling fetches until visible again', async () => {
-  const timers = fakeTimers()
-  const httpClient = fakeHttp()
-  const hiddenVisibility = { hidden: true, addEventListener() {}, removeEventListener() {} }
-  const inbox = createInboxNotifications({ httpClient, timers, visibility: hiddenVisibility })
-  await inbox.start()
-  const before = httpClient.calls.length
-  await timers.tick()
-  assert.equal(httpClient.calls.length, before)
-  assert.equal(timers.size(), 1)
+test('stopping during the initial query cannot restore stale unread counts', async () => {
+  let resolve
+  const httpClient = fakeHttp({ get: () => new Promise(done => { resolve = done }) })
+  const inbox = createTestInbox({ httpClient })
+  const request = inbox.start()
   inbox.stop()
+  resolve({ data: { success: true, data: { count: 9 } } })
+  await request
+  assert.equal(inbox.unreadCount.value, 0)
 })
 
 test('recent list is capped at eight and markRead updates read state and counts', async () => {
   const timers = fakeTimers()
   const httpClient = fakeHttp()
-  const inbox = createInboxNotifications({ httpClient, timers, visibility })
+  const inbox = createTestInbox({ httpClient, timers, visibility })
   await inbox.loadRecent()
   assert.equal(inbox.recent.value.length, 8)
   await inbox.markRead({ ids: ['n0'] })
@@ -105,7 +94,7 @@ test('recent list is capped at eight and markRead updates read state and counts'
 test('preferences load with defaults and save round-trips', async () => {
   const timers = fakeTimers()
   const httpClient = fakeHttp()
-  const inbox = createInboxNotifications({ httpClient, timers, visibility })
+  const inbox = createTestInbox({ httpClient, timers, visibility })
   await inbox.loadPrefs()
   assert.equal(inbox.prefs.value.task, false)
   assert.equal(inbox.prefs.value.monitor, true)

@@ -6,6 +6,7 @@ import { formatDateTime as formatSystemDateTime } from '../i18n/time.js'
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http from '@/utils/http'
+import { useResourceEvents } from '@/composables/useResourceEvents.js'
 import WebTechnologies from '@/components/WebTechnologies.vue'
 import AssetFavicon from '@/components/AssetFavicon.vue'
 import OsFingerprint from '@/components/OsFingerprint.vue'
@@ -37,9 +38,8 @@ const dnsComparison = ref([])
 const dnsComparisonLoading = ref(false)
 const dnsComparisonError = ref('')
 const confirmDialog = ref(null)
-let refreshTimer
+let taskRequestVersion = 0
 let isUnmounted = false
-const refreshableStatuses = new Set(['pending', 'running'])
 
 // UUID 标题按可用宽度截断：宽度足够时完整显示，不足时 CSS 截断并挂
 // daisyUI tooltip。截断状态用 ResizeObserver 实测，随窗口/语言变化更新。
@@ -236,15 +236,10 @@ function severityBadge(severity) {
   }[String(severity || '').toLowerCase()] || 'badge-ghost'
 }
 
-function scheduleRefresh() {
-  window.clearTimeout(refreshTimer)
-  refreshTimer = undefined
-  const inferencePending = resultByIp.value.some((row) => row.ports.some((port) => port.os?.status === 'pending' || port.web?.status === 'pending'))
-  if (isUnmounted || (!refreshableStatuses.has(currentExecution.value?.status) && !isProjectionPending(projectionStatus.value) && !inferencePending)) return
-  refreshTimer = window.setTimeout(() => loadTask({ silent: true }), 30000)
-}
 
 async function loadTask({ silent = false } = {}) {
+  if (isUnmounted) return
+  const version = ++taskRequestVersion
   if (!silent) loading.value = true
   try {
     const response = await http.get(`/api/task/${taskId.value}`, { params: {
@@ -252,34 +247,37 @@ async function loadTask({ silent = false } = {}) {
       page_size: 20,
       execution_id: selectedExecutionId.value || undefined
     } })
+    if (isUnmounted || version !== taskRequestVersion) return
     if (response.data?.success !== true || !response.data?.data) throw new Error(tr("服务器未返回有效任务数据"))
     task.value = response.data.data
     selectedExecutionId.value = response.data.data.selected_execution_id || ''
-    if (response.data.data.task_kind === 'dns') await loadDnsComparison()
+    if (response.data.data.task_kind === 'dns') await loadDnsComparison(version)
     else dnsComparison.value = []
-    errorMessage.value = ''
+    if (version === taskRequestVersion) errorMessage.value = ''
   } catch (error) {
+    if (isUnmounted || version !== taskRequestVersion) return
     console.error('load task detail failed', error)
     if (!silent) errorMessage.value = error?.response?.status === 404 ? tr("任务不存在或无权查看") : tr("任务详情加载失败")
   } finally {
-    loading.value = false
-    scheduleRefresh()
+    if (!isUnmounted && version === taskRequestVersion) loading.value = false
   }
 }
 
-async function loadDnsComparison() {
+async function loadDnsComparison(version = taskRequestVersion) {
   dnsComparisonLoading.value = true
   dnsComparisonError.value = ''
   try {
     const response = await http.get(`/api/task/${taskId.value}/dns-comparison`)
+    if (isUnmounted || version !== taskRequestVersion) return
     if (response.data?.success !== true || !Array.isArray(response.data?.data?.records)) throw new Error('invalid DNS comparison')
     dnsComparison.value = response.data.data.records
   } catch (error) {
+    if (isUnmounted || version !== taskRequestVersion) return
     console.error('load DNS comparison failed', error)
     dnsComparison.value = []
     dnsComparisonError.value = tr("DNS 对比结果暂不可用。")
   } finally {
-    dnsComparisonLoading.value = false
+    if (!isUnmounted && version === taskRequestVersion) dnsComparisonLoading.value = false
   }
 }
 
@@ -373,17 +371,22 @@ async function exportTask(format) {
   }
 }
 
+useResourceEvents(() => {
+  if (!taskId.value) return null
+  const query = selectedExecutionId.value ? `?execution_id=${encodeURIComponent(selectedExecutionId.value)}` : ''
+  return `/api/task/${taskId.value}/events${query}`
+}, () => loadTask({ silent: true }), { settleDelays: [2000, 10000, 30000] })
+
 watch(taskId, () => {
   page.value = 1
   task.value = null
   selectedExecutionId.value = ''
-  window.clearTimeout(refreshTimer)
   loadTask()
 }, { immediate: true })
 
 onBeforeUnmount(() => {
   isUnmounted = true
-  window.clearTimeout(refreshTimer)
+  ++taskRequestVersion
   uuidObserver?.disconnect()
 })
 </script>

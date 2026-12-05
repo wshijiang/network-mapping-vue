@@ -21,16 +21,16 @@ const fixtureItems = [
   { id: 'n2', category: 'alert', severity: 'warning', title: '健康告警', body: '慢请求', link: '/health', read_at: '2026-01-01T00:00:00Z', created_at: new Date().toISOString() },
 ]
 
-function createPage() {
+function createPage({ onMarkRead, onDismiss, getResponse } = {}) {
   i18n.global.locale.value = 'zh-CN'
   const requests = [], reads = [], dismissals = [], pushes = [], savedPrefs = []
-  let mount, dispose
+  let mount, dispose, onResourceEvent
   const inbox = {
     byCategory: ref({ task: 1, monitor: 0, alert: 0, security: 0, report: 0 }),
     unreadCount: ref(1),
     prefs: ref({ task: true, monitor: true, alert: true, security: true, report: true }),
-    markRead: async payload => { reads.push(payload); return { updated: 1 } },
-    dismiss: async id => { dismissals.push(id) },
+    markRead: async payload => { reads.push(payload); await onMarkRead?.(payload); return { updated: 1 } },
+    dismiss: async id => { dismissals.push(id); await onDismiss?.(id) },
     loadPrefs: async () => inbox.prefs.value,
     savePrefs: async next => { savedPrefs.push(next); inbox.prefs.value = { ...next }; return next },
     refreshCounts: async () => {},
@@ -38,12 +38,14 @@ function createPage() {
   const http = {
     get: async (url, options) => {
       requests.push({ url, params: options?.params })
+      const response = getResponse?.(url, options)
+      if (response !== undefined) return response
       return { data: { success: true, data: { items: fixtureItems.map(item => ({ ...item })), next_before: null } } }
     },
   }
   const sandbox = {
     tr, ref, watch,
-    onMounted: callback => { mount = callback },
+    useResourceEvents: (url, callback) => { onResourceEvent = callback }, onMounted: callback => { mount = callback },
     onBeforeUnmount: callback => { dispose = callback },
     useId: () => 'inbox-test-field',
     useRouter: () => ({ push: path => pushes.push(path) }),
@@ -53,7 +55,7 @@ function createPage() {
     http, AbortController, crypto: globalThis.crypto,
   }
   const page = vm.runInNewContext(`${source}\n;({ items, category, unreadOnly, failed, loading, nextBefore, prefsDraft, loadList, openItem, removeItem, readAll, openPrefs, savePreferences })`, sandbox)
-  return { ...page, inbox, requests, reads, dismissals, pushes, savedPrefs, mount: () => mount(), dispose: () => dispose() }
+  return { ...page, invalidate: () => onResourceEvent(), inbox, requests, reads, dismissals, pushes, savedPrefs, mount: () => mount(), dispose: () => dispose() }
 }
 
 test('mount loads the list and filters pass category and unread parameters', async () => {
@@ -119,5 +121,75 @@ test('unread-only view drops items marked read even without a link', async () =>
   assert.equal(page.items.value.length, 1)
   assert.equal(page.items.value[0].id, 'n2')
   assert.deepEqual(page.pushes, [])
+  page.dispose()
+})
+
+function deferred() {
+  let resolve, reject
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
+}
+const inboxResponse = (items, next_before = null) => ({ data: { success: true, data: { items, next_before } } })
+
+for (const mutation of ['delete', 'mark-read', 'read-all']) {
+  test(`notifications received during ${mutation} are refreshed once after the mutation`, async () => {
+    const write = deferred()
+    let serverItems = fixtureItems.map(item => ({ ...item, link: null }))
+    const page = createPage({
+      onDismiss: () => write.promise, onMarkRead: () => write.promise,
+      getResponse: () => inboxResponse(serverItems.map(item => ({ ...item }))),
+    })
+    await page.mount()
+    const before = page.requests.length
+    const pending = mutation === 'delete' ? page.removeItem(page.items.value[0])
+      : mutation === 'mark-read' ? page.openItem(page.items.value[0]) : page.readAll()
+    const arrived = { ...fixtureItems[0], id: 'arrived-during-write', link: null }
+    serverItems = mutation === 'delete' ? [...serverItems.slice(1), arrived] : [...serverItems, arrived]
+    await page.invalidate(); await page.invalidate(); await page.invalidate()
+    assert.equal(page.requests.length, before, 'the mutation must not be interrupted by a list reload')
+    assert.equal(page.items.value.some(item => item.id === arrived.id), false)
+    write.resolve(); await pending
+    assert.equal(page.requests.length, before + 1, 'multiple pending invalidations coalesce into one refresh')
+    assert.equal(page.items.value.some(item => item.id === arrived.id), true)
+    page.dispose()
+  })
+}
+
+test('a failed mutation still drains an independent notification refresh', async () => {
+  const write = deferred()
+  let serverItems = fixtureItems
+  const page = createPage({ onDismiss: () => write.promise, getResponse: () => inboxResponse(serverItems) })
+  await page.mount()
+  const pending = page.removeItem(page.items.value[0])
+  serverItems = [...fixtureItems, { ...fixtureItems[0], id: 'new-after-error' }]
+  await page.invalidate()
+  write.reject(new Error('write failed')); await pending
+  assert.ok(page.items.value.some(item => item.id === 'new-after-error'))
+  page.dispose()
+})
+
+test('pending mutation refreshes are discarded on unmount', async () => {
+  const write = deferred()
+  const page = createPage({ onDismiss: () => write.promise })
+  await page.mount()
+  const pending = page.removeItem(page.items.value[0])
+  await page.invalidate()
+  const before = page.requests.length
+  page.dispose()
+  write.resolve(); await pending; await page.invalidate()
+  assert.equal(page.requests.length, before)
+})
+
+test('mutation events do not reset older notification history', async () => {
+  const write = deferred()
+  const page = createPage({ onDismiss: () => write.promise, getResponse: (url, options) =>
+    options?.params?.before ? inboxResponse([{ ...fixtureItems[0], id: 'older-item' }]) : inboxResponse(fixtureItems, 'cursor') })
+  await page.mount(); await page.loadList(true)
+  const before = page.requests.length
+  const pending = page.removeItem(page.items.value[0])
+  await page.invalidate()
+  write.resolve(); await pending
+  assert.equal(page.requests.length, before)
+  assert.ok(page.items.value.some(item => item.id === 'older-item'))
   page.dispose()
 })

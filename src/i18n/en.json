@@ -1,4 +1,13 @@
 {
+  "SSE 连接限制": "SSE connection limits",
+  "每会话连接上限": "Connections per session",
+  "每实例连接总上限": "Total connections per instance",
+  "同一次登录打开的标签页共用会话额度。上限适用于新连接。": "Tabs in the same login share a session quota. Limits apply to new connections.",
+  "SSE 连接上限必须是 1 到 4096 之间的整数": "SSE connection limits must be whole numbers from 1 to 4096.",
+  "每会话连接上限不能超过每实例连接总上限": "The per-session limit cannot exceed the instance limit.",
+  "SSE 连接配置读取失败": "Could not load SSE connection settings",
+  "SSE 连接配置保存失败": "Could not save SSE connection settings",
+  "SSE 连接上限已保存": "SSE connection limits saved",
   "发现与证据上限": "Discovery and evidence limits",
   "管理域名发现容量和技术证据摘录大小。": "Manage domain discovery capacity and technology evidence excerpt size.",
   "每次发现名称数": "Names per discovery",

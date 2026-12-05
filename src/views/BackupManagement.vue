@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { formatDateTime as formatSystemDateTime } from '../i18n/time.js'
@@ -30,7 +31,6 @@ const guideDialog = ref(null)
 const selectedJob = ref(null)
 const jobDetailLoading = ref(false)
 const form = ref({ type: 'incr', remark: '' })
-let pollTimer
 
 const backupTypeInfo = {
   full: { get label() { return tr("全量") }, class: 'badge-primary' },
@@ -155,6 +155,8 @@ function jobStatus(value) {
   return jobStatusInfo[value] || { label: value || tr("未知"), class: 'badge-ghost' }
 }
 
+let disposed = false
+
 async function loadData({ silent = false } = {}) {
   if (loading.value) return
   loading.value = true
@@ -163,10 +165,12 @@ async function loadData({ silent = false } = {}) {
       http.get('/api/admin/backups/summary'),
       http.get('/api/admin/backups/jobs', { params: { page: 1, page_size: 20 } })
     ])
+    if (disposed) return
     summary.value = summaryResponse.data || summary.value
     jobs.value = jobsResponse.data?.items || []
     initialLoadFailed.value = false
   } catch (error) {
+    if (disposed) return
     console.error('load backup management data failed', error)
     initialLoadFailed.value = true
     if (!silent) pushAlert('error', tr("备份信息加载失败"), apiMessage(error, tr("请检查服务器和数据库状态。")))
@@ -235,12 +239,11 @@ async function openJobDetail(job) {
 
 onMounted(async () => {
   await loadData()
-  pollTimer = window.setInterval(() => loadData({ silent: true }), 10000)
 })
 
-onBeforeUnmount(() => {
-  if (pollTimer) window.clearInterval(pollTimer)
-})
+useResourceEvents('/api/admin/backups/jobs/events', () => loadData({ silent: true }), { busy: () => loading.value })
+useResourceEvents('/api/admin/backups/summary/events', () => loadData({ silent: true }), { busy: () => loading.value })
+onBeforeUnmount(() => { disposed = true })
 </script>
 
 <template>

@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
@@ -20,7 +21,7 @@ const browsingHistory = ref(false)
 const dirty = computed(() => Boolean(editor.value?.open) && JSON.stringify(form.value) !== savedForm.value)
 const confirmDialog = ref(null)
 useUnsavedChanges(dirty, save, confirmDialog)
-let sequence = 0, timer, bindingTimer, bindingController, disposed = false
+let sequence = 0, bindingController, disposed = false
 const readControllers = new Set()
 const prefs = ref(defaultNotificationPrefs()), savedPrefs = ref('')
 const prefsLoading = ref(false), prefsSaving = ref(false), prefsFailed = ref(false)
@@ -147,8 +148,7 @@ async function retry(item) {
   } catch (error) { notify('error', tr("重试失败"), errorText(error)) }
   finally { busy.value = false }
 }
-async function pollBinding() {
-  window.clearTimeout(bindingTimer)
+async function loadBindingStatus() {
   if (disposed || !bindingChannel.value || !bindingDialog.value?.open) return
   bindingController?.abort()
   const controller = new AbortController()
@@ -162,7 +162,6 @@ async function pollBinding() {
   } catch (error) {
     if (!disposed && !controller.signal.aborted) notify('warning', tr("绑定状态加载失败"), errorText(error))
   }
-  if (!disposed && bindingDialog.value?.open) bindingTimer = window.setTimeout(pollBinding, 3000)
 }
 async function startBinding(channel) {
   if (bindingBusy.value || busy.value) return
@@ -171,12 +170,12 @@ async function startBinding(channel) {
     const data = dataOf(await http.post(`/api/notifications/channels/${channel.id}/feishu-binding`, { expected_revision: channel.revision }))
     bindingChannel.value = channel; bindingCode.value = data.code; bindingStatus.value = { binding_status: 'pending', expires_at: data.expires_at, connection_status: 'connecting' }
     bindingDialog.value?.showModal()
-    await pollBinding()
+    await loadBindingStatus()
   } catch (error) { notify('error', tr("生成绑定码失败"), errorText(error)) }
   finally { bindingBusy.value = false }
 }
 function closeBinding() {
-  window.clearTimeout(bindingTimer); bindingController?.abort(); bindingController = null
+  bindingController?.abort(); bindingController = null
   bindingDialog.value?.close(); bindingCode.value = ''; bindingChannel.value = null; bindingStatus.value = null
 }
 async function cancelBinding() {
@@ -232,19 +231,19 @@ onMounted(async () => {
   await refresh()
   if (disposed) return
   if (!forbidden.value) await loadPrefs()
-  if (disposed) return
-  timer = window.setInterval(() => {
-    if (!disposed && !document.hidden && !busy.value && !historyLoading.value && !forbidden.value && !browsingHistory.value) loadHistory()
-  }, 15000)
 })
 onBeforeUnmount(() => {
   disposed = true
   ++sequence
-  window.clearInterval(timer)
-  window.clearTimeout(bindingTimer); bindingController?.abort()
+  bindingController?.abort()
   for (const controller of readControllers) controller.abort()
   readControllers.clear()
 })
+useResourceEvents(() => !forbidden.value ? '/api/notifications/deliveries/events' : null, () => {
+  if (!browsingHistory.value) return loadHistory()
+}, { busy: () => busy.value || historyLoading.value })
+useResourceEvents(() => bindingChannel.value ? `/api/notifications/channels/${bindingChannel.value.id}/feishu-binding/events` : null,
+  loadBindingStatus, { busy: () => bindingBusy.value })
 </script>
 
 <template>

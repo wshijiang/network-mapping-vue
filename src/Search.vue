@@ -9,6 +9,7 @@ import { formatDateTime as formatSystemDateTime } from './i18n/time.js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import ThemeToggle from '@/components/ThemeToggle.vue'
 import http from './utils/http'
+import { useResourceEvents } from './composables/useResourceEvents.js'
 import { federationMessage, isRunActive } from './utils/federation.js'
 import { getSearchSyntaxHint, searchOperatorDescription, searchOperatorExamples } from './utils/searchSyntax.js'
 import { searchFieldDescription, searchFields } from './utils/searchFields.js'
@@ -99,7 +100,6 @@ watch(syntaxSuggestions, (suggestions, previous) => {
   const selected = previous[activeSuggestion.value]
   if (selected) activeSuggestion.value = suggestions.findIndex((suggestion) => suggestion.value === selected.value)
 })
-let federationPollTimer = null
 let searchSequence = 0
 let searchRequest = null
 watch(searchMode, (mode) => {
@@ -121,30 +121,19 @@ const federationText = computed(() => {
   return tr(federationMessage(current))
 })
 
-function scheduleFederationPoll() {
-  clearTimeout(federationPollTimer)
+useResourceEvents(() => {
   const current = federation.value
-  if (!current?.run_id || (!isRunActive(current.status) && current.status !== 'timeout')) return
-  const sequence = searchSequence
-  federationPollTimer = setTimeout(async () => {
-    try {
-      const response = await http.get(`/api/federation/runs/${current.run_id}`)
-      if (sequence !== searchSequence) return
-      const run = response.data?.data
-      if (run && !isRunActive(run.status)) {
-        // 轮询完成的 run 不含 merged_new；标注未知，由“刷新结果”获取真实数量。
-        federation.value = { ...current, status: run.status, merged_new: null }
-      } else {
-        scheduleFederationPoll()
-      }
-    } catch (error) {
-      if (sequence !== searchSequence) return
-      // 会话失效时停止；其余瞬时错误继续轮询。
-      if ([401, 403, 404].includes(error?.response?.status)) return
-      scheduleFederationPoll()
-    }
-  }, 2000)
-}
+  return current?.run_id && (isRunActive(current.status) || current.status === 'timeout')
+    ? `/api/federation/runs/${current.run_id}/events` : null
+}, async () => {
+  const current = federation.value, sequence = searchSequence
+  if (!current?.run_id) return
+  const response = await http.get(`/api/federation/runs/${current.run_id}`)
+  if (sequence !== searchSequence || federation.value?.run_id !== current.run_id) return
+  const run = response.data?.data
+  if (run) federation.value = { ...current, status: run.status, merged_new: null }
+})
+
 const examples = [
   'ip IN 192.168.1.0/24 AND port IN (80, 443)',
   'service = "https" AND banner ~ "nginx"',
@@ -300,7 +289,6 @@ async function runSearch(nextOffset = 0, generateIfNeeded = false) {
     searchResult.value = response.data
     offset.value = nextOffset
     federation.value = response.data.federation || null
-    scheduleFederationPoll()
   } catch (error) {
     if (sequence !== searchSequence) return
     searchResult.value = null
@@ -325,7 +313,6 @@ function resetSearch() {
   ++searchSequence
   searchRequest?.abort()
   searchRequest = null
-  clearTimeout(federationPollTimer)
   loading.value = false
   showSearchCard.value = false
   activeSearch.value = null
@@ -350,7 +337,6 @@ function doSearch() {
   showSearchCard.value = false
   autoGeneration.value = null
   federation.value = null
-  clearTimeout(federationPollTimer)
   runSearch(0, searchMode.value === 'mapping')
 }
 

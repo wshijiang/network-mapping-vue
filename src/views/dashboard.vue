@@ -163,6 +163,7 @@
 </style>
 
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { useChartTheme } from '@/composables/useChartTheme'
@@ -183,8 +184,7 @@ const dashboardData = ref(null)
 const systemDataErrorVisible = ref(false)
 const isFirstLoad = ref(true)
 const percentFormatter = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
-let refreshTimer = null
-let dashboardTimer = null
+let disposed = false, systemVersion = 0, dashboardVersion = 0
 
 function pushAlert(type, title, description = '', timeout = 7000) {
   alerts.value.unshift({
@@ -216,15 +216,17 @@ function formatPercent(value) {
 }
 
 async function fetchSystemData() {
-  if (!isAdmin?.value) return
+  if (disposed || !isAdmin?.value) return
+  const version = ++systemVersion
   try {
     const response = await http.get('/api/data/system-data')
-    if (response.data) {
+    if (!disposed && version === systemVersion && isAdmin?.value && response.data) {
       systemData.value = response.data
       systemDataErrorVisible.value = false
       isFirstLoad.value = false
     }
   } catch (error) {
+    if (disposed || version !== systemVersion) return
     console.error('fetch system data failed', error)
     if (!systemDataErrorVisible.value) {
       systemDataErrorVisible.value = true
@@ -234,9 +236,11 @@ async function fetchSystemData() {
 }
 
 async function fetchDashboardData() {
+  if (disposed) return
+  const version = ++dashboardVersion
   try {
     const response = await http.get('/api/dashboard/overview')
-    if (response.data?.success === true) {
+    if (!disposed && version === dashboardVersion && response.data?.success === true) {
       dashboardData.value = response.data.data
       if (!isAdmin?.value) isFirstLoad.value = false
     }
@@ -490,20 +494,17 @@ function formatBytes(bytes) {
 
 watch(() => timeSettings.timezone, fetchDashboardData)
 
-onMounted(() => {
-  fetchSystemData()
-  fetchDashboardData()
-  refreshTimer = setInterval(fetchSystemData, 5000)
-  dashboardTimer = setInterval(fetchDashboardData, 30000)
+useResourceEvents(() => isAdmin?.value ? '/api/data/system-data/events' : null, fetchSystemData, {
+  snapshot(value) {
+    if (disposed || !isAdmin?.value) return
+    systemVersion++
+    systemData.value = value
+    systemDataErrorVisible.value = false
+    isFirstLoad.value = false
+  },
 })
-
-onBeforeUnmount(() => {
-  if (refreshTimer) {
-    clearInterval(refreshTimer)
-    refreshTimer = null
-  }
-  if (dashboardTimer) clearInterval(dashboardTimer)
-})
+useResourceEvents('/api/dashboard/overview/events', fetchDashboardData)
+onBeforeUnmount(() => { disposed = true })
 
 // status: 0 => 扫描中 、1 => 扫描结束 、2 => 待扫描 、3 => 出现错误
 const taskList = computed(() => (dashboardData.value?.current_tasks || []).map((task) => ({

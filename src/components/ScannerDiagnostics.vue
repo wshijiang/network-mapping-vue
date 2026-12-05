@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { computed, onBeforeUnmount, ref, watch, useId } from 'vue'
@@ -29,7 +30,6 @@ const acceptingTasks = computed(() => props.scanner.accepting_tasks !== false)
 const pending = computed(() => jobs.value.some((job) => ['queued', 'accepted', 'uploading'].includes(job.status)))
 const statusLabels = { get queued() { return tr("等待扫描器连接") }, get accepted() { return tr("已接收") }, get uploading() { return tr("上传中") }, get ready() { return tr("已完成") }, get failed() { return tr("失败") }, get expired() { return tr("已过期") }, get cancelled() { return tr("已取消") } }
 const categories = { get scan_engine() { return tr("扫描引擎") }, get communication() { return tr("服务端通信") }, get authentication() { return tr("身份凭据") }, get configuration() { return tr("配置") }, get storage() { return tr("本地存储") }, get lease() { return tr("任务租约") }, get partial_result() { return tr("部分结果") }, get process() { return tr("进程") }, get unknown() { return tr("未分类") } }
-let timer
 let generation = 0
 let activeRequest = false
 let requestSequence = 0
@@ -139,12 +139,11 @@ function changePage(change) { page.value = Math.max(1, page.value + change); exp
 watch(() => props.scanner.scanner_id, () => {
   reset()
   busy.value = false; downloading.value = null
-  window.clearInterval(timer)
   load()
-  timer = window.setInterval(() => load({ silent: true }), 5000)
 }, { immediate: true })
 
-onBeforeUnmount(() => { generation += 1; controller?.abort(); window.clearInterval(timer) })
+onBeforeUnmount(() => { generation += 1; controller?.abort() })
+useResourceEvents(() => `/api/scanner/${props.scanner.scanner_id}/diagnostic-jobs/events`, () => load({ silent: true }))
 </script>
 
 <template>

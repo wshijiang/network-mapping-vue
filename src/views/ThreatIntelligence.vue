@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -46,7 +47,7 @@ const reviewBlocked = computed(() => busy.value || !reason.value.trim() || (sele
 const entityDialog = ref(null), entityDetail = ref(null), entityLoading = ref(false)
 const mappingDialog = ref(null), mappingForm = ref({ source_id: '', name: '', attack_id: '' }), candidateQuery = ref(''), candidates = ref([])
 const requests = new AbortController()
-let timer, uploadController, disposed = false, tabVersion = 0, articleVersion = 0, candidateVersion = 0, entityVersion = 0
+let uploadController, disposed = false, tabVersion = 0, articleVersion = 0, candidateVersion = 0, entityVersion = 0
 function fail(e) { if (!disposed && e.code !== 'ERR_CANCELED') error.value = intelError(e) }
 async function loadSources() { const r = await http.get('/api/intel/sources', { signal: requests.signal }); if (!disposed) sources.value = r.data.data.items }
 async function loadSettings() { const r = await http.get('/api/intel/settings', { signal: requests.signal }); if (!disposed) settings.value = r.data.data.settings }
@@ -207,13 +208,13 @@ async function searchCandidates() { const version = ++candidateVersion; try { co
 async function saveMapping() { busy.value = true; try { await http.post('/api/intel/mappings', mappingForm.value); mappingDialog.value?.close(); await refresh(); notice.value = tr("本来源的名称对应关系已保存。") } catch (e) { fail(e) } finally { busy.value = false } }
 async function deleteMapping(row) { busy.value = true; try { await http.delete(`/api/intel/mappings/${row.id}`, { params: { attack_id: row.attack_id } }); await refresh(); notice.value = tr("名称映射已撤销，已接纳 IOC 的恶意判定保留。") } catch (e) { fail(e) } finally { busy.value = false } }
 async function showEntity(row) { const version = ++entityVersion; entityDetail.value = null; entityLoading.value = true; entityDialog.value?.showModal(); try { const r = await http.get(`/api/intel/entities/${row.attack_id}`, { signal: requests.signal }); if (!disposed && version === entityVersion) entityDetail.value = r.data.data } catch (e) { if (version === entityVersion) fail(e) } finally { if (version === entityVersion) entityLoading.value = false } }
-async function poll() {
+async function refreshLive() {
   if (disposed) return
   if (!busy.value && !loading.value && document.visibilityState !== 'hidden' && ['sources', 'jobs', 'articles'].includes(tab.value)) await refresh()
-  if (!disposed) timer = setTimeout(poll, 5000)
 }
-onMounted(async () => { try { await Promise.all([loadSettings(), loadSources()]); await refresh() } catch (e) { fail(e) } if (!disposed) timer = setTimeout(poll, 5000) })
-onBeforeUnmount(() => { disposed = true; tabVersion++; articleVersion++; articleEditVersion++; clearSourceCredential(); importFile.value = null; uploadController?.abort(); requests.abort(); clearTimeout(timer) })
+onMounted(async () => { try { await Promise.all([loadSettings(), loadSources()]); await refresh() } catch (e) { fail(e) } })
+onBeforeUnmount(() => { disposed = true; tabVersion++; articleVersion++; articleEditVersion++; clearSourceCredential(); importFile.value = null; uploadController?.abort(); requests.abort() })
+useResourceEvents(() => ['sources', 'jobs', 'articles'].includes(tab.value) ? `/api/intel/${tab.value}/events` : null, refreshLive, { busy: () => busy.value || loading.value })
 </script>
 
 <template>

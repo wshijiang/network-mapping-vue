@@ -1,15 +1,14 @@
 <script setup>
+import { useRollingHistory } from '@/composables/useRollingHistory'
 import { tr } from '../i18n/index.js'
 
 import { useChartTheme } from '@/composables/useChartTheme'
 import ChartCsvExport from '@/components/ChartCsvExport.vue'
 import { formatTime as formatSystemClock, toLocalInputValue as systemInputValue, parseSystemDate } from '../i18n/time.js'
-import axios from 'axios'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, shallowRef, useId } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import SystemMaintenanceTooltip from '@/components/SystemMaintenanceTooltip.vue'
 import { formatChartTooltipTime, renderChartTooltip } from '@/utils/chartTooltip'
-import http from '@/utils/http'
 import { buildSystemMaintenanceAnnotations, loadSystemMaintenanceHistory, useSystemMaintenanceAnnotations } from '@/utils/systemMaintenanceAnnotations'
 
 const formFieldId = useId()
@@ -90,15 +89,11 @@ const range = ref('30m')
 const granularity = ref('auto')
 const customStart = ref(initialCustomRange.start)
 const customEnd = ref(initialCustomRange.end)
-const points = ref([])
+const points = shallowRef([])
 const tableNames = ref([])
 const elasticsearchIndexNames = ref([])
 const selectedItems = ref([])
 const meta = ref(null)
-const loading = ref(false)
-const failed = ref(false)
-const hasLoaded = ref(false)
-const lastUpdatedAt = ref(null)
 const { maintenanceAnnotations, maintenanceChartRef, maintenanceTooltip, showMaintenanceTooltip, hideMaintenanceTooltip, applyMaintenanceAnnotations } = useSystemMaintenanceAnnotations()
 
 function unqualifiedTableName(name) {
@@ -164,10 +159,8 @@ const availableStorageCategories = computed(() => {
   return categories
 })
 
-let requestController = null
-let refreshTimer = null
-let requestVersion = 0
 let selectionInitialized = false
+let clearedStorageSelection = false
 
 function selectedRangeMilliseconds() {
   if (range.value !== 'custom') {
@@ -242,9 +235,10 @@ function defaultSelectedItems(keys, historyPoints) {
 }
 
 function updateStorageSelection(keys, historyPoints) {
+  if (clearedStorageSelection) return
   const available = new Set(keys)
   const retained = selectedItems.value.filter((key) => available.has(key)).sort(compareNames)
-  if (!selectionInitialized || (retained.length === 0 && keys.length > 0)) {
+  if (keys.length > 0 && (!selectionInitialized || retained.length === 0)) {
     selectedItems.value = defaultSelectedItems(keys, historyPoints)
     selectionInitialized = true
   } else {
@@ -252,9 +246,9 @@ function updateStorageSelection(keys, historyPoints) {
   }
 }
 
-async function loadMaintenanceAnnotations(params, version) {
+async function loadMaintenanceAnnotations(params, isCurrent) {
   const history = await loadSystemMaintenanceHistory()
-  if (version !== requestVersion) return
+  if (!isCurrent()) return
   maintenanceAnnotations.value = buildSystemMaintenanceAnnotations(history, {
     startAt: params.start_at,
     endAt: params.end_at,
@@ -263,7 +257,33 @@ async function loadMaintenanceAnnotations(params, version) {
   })
 }
 
-async function loadHistory({ silent = false } = {}) {
+const { apply, loading, failed, hasLoaded, lastUpdatedAt } = useRollingHistory('/api/data/database-size-history', {
+  update(nextPoints, nextMeta) {
+    points.value = nextPoints
+    meta.value = nextMeta
+    const names = new Set()
+    const indexNames = new Set()
+    for (const point of nextPoints) {
+      for (const name of Object.keys(point.tables || {})) names.add(name)
+      for (const name of Object.keys(point.elasticsearch_indices || {})) indexNames.add(name)
+    }
+    tableNames.value = [...names].sort(compareNames)
+    elasticsearchIndexNames.value = [...indexNames].sort(compareNames)
+    updateStorageSelection([
+      ...tableNames.value.map(name => storageKey('postgresql', name)),
+      ...elasticsearchIndexNames.value.map(name => storageKey('elasticsearch', name)),
+    ], nextPoints)
+  },
+  failedToLoad(error) {
+    emit('error', {
+      get title() { return tr("数据库趋势加载失败") },
+      description: error.response?.data?.message || tr("请检查网络连接或服务器运行状态。"),
+    })
+  },
+  updateAnnotations: loadMaintenanceAnnotations,
+})
+
+function loadHistory() {
   let params
   try {
     params = buildRequestParams()
@@ -271,68 +291,18 @@ async function loadHistory({ silent = false } = {}) {
     emit('error', { get title() { return tr("数据库趋势查询失败") }, description: error.message })
     return
   }
-
-  const version = ++requestVersion
-  requestController?.abort()
-  requestController = new AbortController()
-  loading.value = true
-  try {
-    const response = await http.get('/api/data/database-size-history', {
-      params,
-      signal: requestController.signal
-    })
-    const responsePoints = response.data?.data?.points
-    const responseTableNames = response.data?.data?.table_names
-    const responseElasticsearchIndexNames = response.data?.data?.elasticsearch_index_names ?? []
-    if (
-      response.data?.success !== true
-      || !Array.isArray(responsePoints)
-      || !Array.isArray(responseTableNames)
-      || !Array.isArray(responseElasticsearchIndexNames)
-    ) {
-      throw new Error(tr("服务器未返回有效的数据库容量数据。"))
-    }
-    if (version !== requestVersion) return
-    const names = [...new Set(responseTableNames.map(String))].sort(compareNames)
-    const indexNames = [...new Set(responseElasticsearchIndexNames.map(String))].sort(compareNames)
-    const keys = [
-      ...names.map((name) => storageKey('postgresql', name)),
-      ...indexNames.map((name) => storageKey('elasticsearch', name))
-    ]
-    points.value = responsePoints
-    tableNames.value = names
-    elasticsearchIndexNames.value = indexNames
-    updateStorageSelection(keys, responsePoints)
-    meta.value = response.data.meta || null
-    failed.value = false
-    hasLoaded.value = true
-    lastUpdatedAt.value = new Date()
-    void loadMaintenanceAnnotations(params, version)
-  } catch (error) {
-    if (version !== requestVersion || axios.isCancel(error)) return
-    console.error('load database size history failed', error)
-    failed.value = !hasLoaded.value
-    if (!silent) {
-      emit('error', {
-        get title() { return tr("数据库趋势加载失败") },
-        description: error.response?.data?.message || tr("请检查网络连接或服务器运行状态。")
-      })
-    }
-  } finally {
-    if (version === requestVersion) {
-      loading.value = false
-      requestController = null
-    }
-  }
+  apply(params, range.value === 'custom' ? null : range.value, selectedRangeMilliseconds())
 }
 
 function toggleStorageItem(key) {
   if (selectedItems.value.includes(key)) {
     selectedItems.value = selectedItems.value.filter((item) => item !== key)
+    clearedStorageSelection = selectedItems.value.length === 0
     return
   }
   if (selectedItems.value.length >= MAX_SELECTED_ITEMS) return
   selectedItems.value = [...selectedItems.value, key].sort(compareNames)
+  clearedStorageSelection = false
 }
 
 function categorySelection(category) {
@@ -349,6 +319,7 @@ function categorySelection(category) {
 function selectStorageCategory(category) {
   selectedItems.value = categorySelection(category)
   selectionInitialized = true
+  clearedStorageSelection = false
 }
 
 function storageCategoryActive(category) {
@@ -522,18 +493,7 @@ const statusLabel = computed(() => {
   return tr("粒度 {0} · {1} 个时间点 · {2} 个样本 · 更新于 {3}", [granularityLabel, points.value.length, totalSamples.value.toLocaleString('zh-CN'), formatSystemClock(lastUpdatedAt.value)])
 })
 
-onMounted(() => {
-  loadHistory()
-  refreshTimer = window.setInterval(() => {
-    if (range.value !== 'custom') loadHistory({ silent: true })
-  }, 60_000)
-})
-
-onBeforeUnmount(() => {
-  requestVersion += 1
-  requestController?.abort()
-  if (refreshTimer) window.clearInterval(refreshTimer)
-})
+onMounted(loadHistory)
 </script>
 
 <template>

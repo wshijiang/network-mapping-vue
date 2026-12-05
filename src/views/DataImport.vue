@@ -7,6 +7,7 @@ import AppAlert from '@/components/AppAlert.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import http from '@/utils/http'
+import { useResourceEvents } from '@/composables/useResourceEvents.js'
 import { autoMatchHeaders, readCsvHeader, validateHeaderMapping } from '@/utils/csvHeader.js'
 import {
   IMPORT_STATUSES,
@@ -15,7 +16,6 @@ import {
   canPause,
   canResume,
   formatRowStats,
-  isActiveStatus,
   progressPercent,
   statusMeta,
   validateResumePayload,
@@ -250,33 +250,26 @@ const initialLoadFailed = ref(false)
 const page = ref(1)
 const pageSize = ref(20)
 const statusFilter = ref('')
-let refreshTimer = null
+let pendingListRefresh = false
+let listDisposed = false
 let listRequestSeq = 0
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 const pageNumbers = computed(() => Array.from({ length: totalPages.value }, (_, index) => index + 1))
-const hasActiveTask = computed(() => tasks.value.some((task) => isActiveStatus(task.status)))
 
-function schedulePolling() {
-  if (hasActiveTask.value && !refreshTimer) {
-    refreshTimer = window.setInterval(() => loadTasks({ silent: true }), 2000)
-  } else if (!hasActiveTask.value && refreshTimer) {
-    window.clearInterval(refreshTimer)
-    refreshTimer = null
-  }
-}
 
 async function loadTasks({ silent = false } = {}) {
-  // 背景轮询不与在途请求叠加；用户发起的刷新（翻页/筛选/操作后）始终发起，并以序号取代旧请求，
+  // 后台刷新不与在途请求叠加；用户发起的刷新（翻页/筛选/操作后）始终发起，并以序号取代旧请求，
   // 避免在途请求用旧筛选条件覆盖新选择。
-  if (silent && listLoading.value) return
+  if (listDisposed) return
+  if (silent && listLoading.value) { pendingListRefresh = true; return }
   const seq = ++listRequestSeq
   listLoading.value = true
   try {
     const params = { limit: pageSize.value, offset: (page.value - 1) * pageSize.value }
     if (statusFilter.value) params.status = statusFilter.value
     const response = await http.get('/api/data-import/tasks', { params })
-    if (seq !== listRequestSeq) return
+    if (listDisposed || seq !== listRequestSeq) return
     const data = response.data?.data
     if (response.data?.success !== true || !Array.isArray(data?.items)) {
       throw new Error(tr('服务器未返回有效数据，请稍后重试。'))
@@ -291,14 +284,14 @@ async function loadTasks({ silent = false } = {}) {
     tasks.value = data.items
     initialLoadFailed.value = false
   } catch (error) {
-    if (seq !== listRequestSeq) return
+    if (listDisposed || seq !== listRequestSeq) return
     console.error('load data-import tasks failed', error)
     initialLoadFailed.value = tasks.value.length === 0
     if (!silent) pushAlert('error', tr('加载导入任务失败'), errorMessage(error, tr('请稍后重试。')))
   } finally {
     if (seq === listRequestSeq) {
       listLoading.value = false
-      schedulePolling()
+      if (pendingListRefresh && !listDisposed) { pendingListRefresh = false; void loadTasks({ silent: true }) }
     }
   }
 }
@@ -458,13 +451,16 @@ async function downloadErrors(task) {
 
 const detailStats = computed(() => formatRowStats(detailTarget.value))
 
+useResourceEvents('/api/data-import/tasks/events', () => loadTasks({ silent: true }))
+
 onMounted(() => {
   loadSchema()
   loadTasks()
 })
 
 onBeforeUnmount(() => {
-  if (refreshTimer) window.clearInterval(refreshTimer)
+  listDisposed = true
+  ++listRequestSeq
 })
 </script>
 

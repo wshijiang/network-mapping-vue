@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { onBeforeUnmount, onMounted, ref } from 'vue'
@@ -13,11 +14,10 @@ const error = ref('')
 const message = ref('')
 const loading = ref(false)
 const clearing = ref(false)
-let timer, controller
+let controller
 let disposed = false
 function update(key, value) { emit('update:modelValue', { ...props.modelValue, [key]: value }) }
 async function refresh() {
-  clearTimeout(timer)
   if (disposed || document.hidden || loading.value) return
   controller = new AbortController()
   loading.value = true
@@ -28,7 +28,6 @@ async function refresh() {
     if (!disposed && !controller.signal.aborted) error.value = e.response?.data?.message || tr("缓存状态读取失败")
   } finally {
     loading.value = false
-    if (!disposed && !document.hidden) timer = setTimeout(refresh, 30000)
   }
 }
 async function clearCache() {
@@ -44,9 +43,9 @@ async function clearCache() {
   } catch (e) { if (!disposed) error.value = e.response?.data?.message || tr("清理失败，请重试") }
   finally { clearing.value = false }
 }
-function visibilityChanged() { clearTimeout(timer); if (!document.hidden) refresh() }
-onMounted(() => { refresh(); document.addEventListener('visibilitychange', visibilityChanged) })
-onBeforeUnmount(() => { disposed = true; clearTimeout(timer); controller?.abort(); document.removeEventListener('visibilitychange', visibilityChanged) })
+onMounted(refresh)
+onBeforeUnmount(() => { disposed = true; controller?.abort() })
+useResourceEvents('/api/analysis/statistics/cache/events', refresh, { busy: () => loading.value })
 </script>
 
 <template>

@@ -33,15 +33,17 @@ function dialog() {
   return { open: false, showModal() { this.open = true }, close() { this.open = false } }
 }
 
-function createPage({ routeQuery = {}, rulesData, putError } = {}) {
+function createPage({ routeQuery = {}, rulesData, putError, getResponse } = {}) {
   i18n.global.locale.value = 'zh-CN'
   const requests = []
   const ok = data => ({ data: { success: true, data } })
   const get = async (url, options) => {
     requests.push({ method: 'GET', url, params: options?.params })
+    const response = getResponse?.(url, options)
+    if (response !== undefined) return response
     if (url === '/api/target-monitor/rules') return ok(rulesData ?? { items: [ruleFixture], monitor_user_enabled: true, is_admin: false })
     if (url === '/api/target-monitor/recipients') return ok([{ id: 1, username: 'admin' }])
-    if (/\/runs\/[^/]+\/changes$/.test(url)) return ok({ items: [changeFixture] })
+    if (/\/runs\/[^/]+\/changes$/.test(url)) return ok({ items: [changeFixture], run: { ...runFixture, id: url.split('/').at(-2) } })
     if (/\/rules\/[^/]+\/runs$/.test(url)) return ok({ items: [runFixture], next_before: null })
     if (url === '/api/target-monitor/changes') return ok({ items: [{ ...changeFixture, rule_name: '核心网段' }], next_before: null })
     return ok({})
@@ -62,9 +64,11 @@ function createPage({ routeQuery = {}, rulesData, putError } = {}) {
     delete: async (url, options) => { requests.push({ method: 'DELETE', url, data: options?.data }); return ok({}) },
   })
   let mount, dispose
+  const observations = []
   const route = reactive({ query: { ...routeQuery } })
   const sandbox = {
     tr, ref, computed, watch,
+    useResourceEvents: (url, refresh) => observations.push({ url: typeof url === "function" ? url : () => url, refresh }),
     onMounted: callback => { mount = callback },
     onBeforeUnmount: callback => { dispose = callback },
     useId: () => 'target-monitor-test-field',
@@ -75,11 +79,11 @@ function createPage({ routeQuery = {}, rulesData, putError } = {}) {
     profileLabel, ruleForm, rulePayload, runStatuses, skipReasonLabel, targetsSummary, validateRule,
     formatDateTime, http, crypto: globalThis.crypto,
   }
-  const page = vm.runInNewContext(`${source}\n;({ rules, monitorUserEnabled, isAdmin, canManage, loading, loadFailed, form, editor, confirmDialog, historyDialog, historyRule, activeRun, runs, changes, recentChanges, activeTab, alerts, customHours, intervalSelection, recipients, loadRules, openEditor, closeEditor, saveRule, toggleRule, runNow, deleteRule, openHistory, openRun, loadRecentChanges, switchTab })`, sandbox)
+  const page = vm.runInNewContext(`${source}\n;({ rules, monitorUserEnabled, isAdmin, canManage, loading, loadFailed, form, editor, confirmDialog, historyDialog, historyRule, activeRun, runs, changes, recentChanges, activeTab, alerts, customHours, intervalSelection, recipients, loadRules, openEditor, closeEditor, saveRule, toggleRule, runNow, deleteRule, openHistory, openRun, loadRecentChanges, switchTab, loadRuns, loadRunChanges, closeHistory, refreshCurrentView, runsNextBefore, recentNextBefore })`, sandbox)
   page.editor.value = dialog()
   page.historyDialog.value = dialog()
   page.confirmDialog.value = { ask: async () => true }
-  return { ...page, route, requests, mount: () => mount(), dispose: () => dispose() }
+  return { ...page, route, requests, observations, event: path => observations.find(item => item.url() === path)?.refresh(), mount: () => mount(), dispose: () => dispose() }
 }
 
 test('mount loads rules and the feature flag gates self-service management', async () => {
@@ -208,5 +212,133 @@ test('query-only navigation on a mounted page opens the run deep link', async ()
   assert.equal(page.historyDialog.value.open, true)
   assert.equal(page.activeRun.value.id, 'run-9')
   assert.ok(page.requests.some(request => request.url === '/api/target-monitor/runs/run-9/changes'))
+  page.dispose()
+})
+
+const ok = data => ({ data: { success: true, data } })
+function deferred() { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
+
+test('resource subscriptions follow the visible collection, rule history and selected run', async () => {
+  const page = createPage()
+  await page.mount()
+  const urls = () => page.observations.map(item => item.url()).filter(Boolean)
+  assert.deepEqual(urls(), ['/api/target-monitor/rules/events'])
+  await page.openHistory(ruleFixture)
+  assert.ok(urls().includes('/api/target-monitor/rules/rule-1/runs/events'))
+  await page.openRun(runFixture)
+  assert.ok(urls().includes('/api/target-monitor/runs/run-1/changes/events'))
+  await page.switchTab('changes')
+  assert.ok(urls().includes('/api/target-monitor/changes/events'))
+  page.closeHistory()
+  assert.deepEqual(urls(), ['/api/target-monitor/rules/events', '/api/target-monitor/changes/events'])
+  page.dispose()
+})
+
+test('rule events refresh cards and history names without overwriting an unsaved editor', async () => {
+  const data = { items: [ruleFixture], monitor_user_enabled: true, is_admin: false }
+  const page = createPage({ rulesData: data })
+  await page.mount(); await page.openHistory(ruleFixture)
+  page.openEditor(ruleFixture)
+  page.form.value.name = '未保存草稿'
+  data.items = [{ ...ruleFixture, name: '另一个会话修改的规则', enabled: false }]
+  await page.event('/api/target-monitor/rules/events')
+  assert.equal(page.rules.value[0].enabled, false)
+  assert.equal(page.historyRule.value.name, data.items[0].name)
+  assert.equal(page.form.value.name, '未保存草稿')
+  assert.equal(page.editor.value.open, true)
+  data.items = []
+  await page.event('/api/target-monitor/rules/events')
+  assert.equal(page.historyDialog.value.open, false)
+  assert.equal(page.activeRun.value, null)
+  page.dispose()
+})
+
+test('run changes update the selected status and details without closing history', async () => {
+  let status = 'running'
+  const page = createPage({ getResponse: url => /\/runs\/[^/]+\/changes$/.test(url)
+    ? ok({ items: status === 'running' ? [] : [changeFixture], run: { ...runFixture, status } }) : undefined })
+  await page.mount(); await page.openHistory(ruleFixture); await page.openRun({ ...runFixture, status })
+  status = 'succeeded'
+  await page.event('/api/target-monitor/runs/run-1/changes/events')
+  assert.equal(page.activeRun.value.status, 'succeeded')
+  assert.equal(page.runs.value[0].status, 'succeeded')
+  assert.equal(page.changes.value.length, 1)
+  assert.equal(page.historyDialog.value.open, true)
+  page.dispose()
+})
+
+test('history events preserve loaded older pages and the next cursor', async () => {
+  let updated = false
+  const page = createPage({ getResponse: (url, options) => {
+    if (url.endsWith('/rule-1/runs')) return ok(options.params.before
+      ? { items: [{ ...runFixture, id: 'old-run' }], next_before: 'older-cursor' }
+      : { items: [{ ...runFixture, status: updated ? 'failed' : 'running' }], next_before: 'first-cursor' })
+  } })
+  await page.mount(); await page.openHistory(ruleFixture); await page.loadRuns(true)
+  updated = true
+  await page.event('/api/target-monitor/rules/rule-1/runs/events')
+  assert.deepEqual(Array.from(page.runs.value, run => run.id), ['run-1', 'old-run'])
+  assert.equal(page.runs.value[0].status, 'failed')
+  assert.equal(page.runsNextBefore.value, 'older-cursor')
+  page.dispose()
+})
+
+test('recent changes refresh on events while older history waits for explicit refresh', async () => {
+  let recent = [{ ...changeFixture, id: 'new-change' }]
+  const page = createPage({ getResponse: (url, options) => url === '/api/target-monitor/changes'
+    ? ok({ items: options.params.before ? [{ ...changeFixture, id: 'old-change' }] : recent, next_before: 'cursor' }) : undefined })
+  await page.mount(); await page.switchTab('changes')
+  recent = [{ ...changeFixture, id: 'newer-change' }]
+  await page.event('/api/target-monitor/changes/events')
+  assert.equal(page.recentChanges.value[0].id, 'newer-change')
+  await page.loadRecentChanges(true)
+  const before = page.requests.length
+  await page.event('/api/target-monitor/changes/events')
+  assert.equal(page.requests.length, before)
+  assert.deepEqual(Array.from(page.recentChanges.value, change => change.id), ['newer-change', 'old-change'])
+  await page.refreshCurrentView()
+  assert.deepEqual(Array.from(page.recentChanges.value, change => change.id), ['newer-change'])
+  page.dispose()
+})
+
+test('late run details cannot replace a new selection or restore a closed dialog', async () => {
+  const old = deferred()
+  const page = createPage({ getResponse: url => url.endsWith('/run-old/changes') ? old.promise : undefined })
+  await page.mount(); await page.openHistory(ruleFixture)
+  const pending = page.openRun({ id: 'run-old' })
+  await page.openRun(runFixture)
+  old.resolve(ok({ items: [{ ...changeFixture, id: 'stale' }], run: { id: 'run-old' } }))
+  await pending
+  assert.equal(page.activeRun.value.id, 'run-1')
+  assert.equal(page.changes.value[0].id, changeFixture.id)
+  page.closeHistory()
+  assert.equal(page.activeRun.value, null)
+  assert.equal(page.changes.value.length, 0)
+  page.dispose()
+})
+
+test('unmount ignores in-flight rule data and disables queued resource refresh callbacks', async () => {
+  const pending = deferred()
+  const page = createPage({ getResponse: url => url.endsWith('/rules') ? pending.promise : undefined })
+  const load = page.loadRules()
+  page.dispose()
+  pending.resolve(ok({ items: [ruleFixture] })); await load
+  const count = page.requests.length
+  await page.event('/api/target-monitor/rules/events')
+  assert.equal(page.rules.value.length, 0)
+  assert.equal(page.requests.length, count)
+})
+
+test('a notification deep link receives run status updates without opening rule history', async () => {
+  let status = 'running'
+  const page = createPage({ routeQuery: { run: 'deep-run' }, getResponse: url => url.endsWith('/deep-run/changes')
+    ? ok({ items: [], run: { ...runFixture, id: 'deep-run', status } }) : undefined })
+  await page.mount()
+  assert.equal(page.historyRule.value, null)
+  assert.equal(page.activeRun.value.status, 'running')
+  status = 'failed'
+  await page.event('/api/target-monitor/runs/deep-run/changes/events')
+  assert.equal(page.activeRun.value.status, 'failed')
+  assert.equal(page.historyDialog.value.open, true)
   page.dispose()
 })

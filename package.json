@@ -33,7 +33,8 @@
     "test:ip-aggregation": "node --test src/utils/ipAggregation.test.js",
     "test:port-evidence": "node --test src/utils/portEvidence.test.js",
     "test:task-visibility": "node --test src/utils/systemTaskVisibility.test.js",
-    "test:i18n": "node --test src/i18n/*.test.js"
+    "test:i18n": "node --test src/i18n/*.test.js",
+    "test:resource-events": "node --test src/utils/resourceEvents.test.js src/utils/historyUpdates.test.js"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",

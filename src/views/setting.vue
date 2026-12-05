@@ -7,6 +7,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import GeneralSettings from '@/components/GeneralSettings.vue'
 import NetworkProxySettings from '@/components/NetworkProxySettings.vue'
 import ConfigCheckPanel from '@/components/ConfigCheckPanel.vue'
+import SseConnectionSettings from '@/components/SseConnectionSettings.vue'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import http from '@/utils/http'
 
@@ -15,6 +16,8 @@ const isAdmin = inject('isAdmin', ref(false))
 const alerts = ref([])
 const generalSettings = ref(null)
 const generalDirty = ref(false)
+const sseSettings = ref(null)
+const sseDirty = ref(false)
 const networkProxy = ref(null)
 const networkProxyDirty = ref(false)
 
@@ -121,6 +124,7 @@ const hasUnsavedChanges = computed(() => (
   showSecuritySave.value
   || showSessionSave.value
   || showTrustedProxySave.value
+  || (isAdmin.value && sseDirty.value)
 ))
 
 function clampLoginRetries() {
@@ -337,6 +341,7 @@ async function saveAllSettings() {
   if (showSecuritySave.value) saveSecurityConfig()
   if (showSessionSave.value && !await saveSessionSettings()) return false
   if (showTrustedProxySave.value && !await saveTrustedProxySettings()) return false
+  if (isAdmin.value && sseDirty.value && !await sseSettings.value?.save()) return false
   return true
 }
 
@@ -594,6 +599,9 @@ onMounted(() => {
             />
             <span class="label text-wrap text-xs opacity-60">{{ tr("单位：次/秒，0 表示不限制") }}</span>
           </fieldset>
+        </div>
+        <div v-if="isAdmin" class="mt-4 border-t border-base-300 pt-4">
+          <SseConnectionSettings ref="sseSettings" @dirty="sseDirty = $event" />
         </div>
       </div>
 

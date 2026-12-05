@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { formatDateTime as formatSystemDateTime, toLocalInputValue as systemInputValue, parseSystemDate } from '../i18n/time.js'
@@ -30,7 +31,6 @@ const runningTasks = ref(0)
 const heldTasks = ref(0)
 const form = ref({ message: '', expectedEndAt: '' })
 const formRevision = ref(0)
-let refreshTimer = null
 
 const HISTORY_PAGE_SIZE = 20
 
@@ -106,12 +106,16 @@ function requestPayload() {
   }
 }
 
+let disposed = false
+
 async function loadStatus({ silent = false } = {}) {
   if (!silent) loading.value = true
   try {
     const response = await http.get('/api/admin/system-maintenance')
+    if (disposed) return
     applyResponse(response.data, { syncForm: !silent })
   } catch (error) {
+    if (disposed) return
     console.error('load system maintenance failed', error)
     if (!silent) pushAlert('error', tr("维护状态加载失败"), error?.response?.data?.message || tr("请稍后重试。"))
   } finally {
@@ -203,12 +207,10 @@ async function exitMaintenance() {
 onMounted(() => {
   loadStatus()
   loadHistory()
-  refreshTimer = window.setInterval(() => loadStatus({ silent: true }), 5000)
 })
 
-onBeforeUnmount(() => {
-  if (refreshTimer) window.clearInterval(refreshTimer)
-})
+useResourceEvents('/api/admin/system-maintenance/events', () => loadStatus({ silent: true }), { busy: () => loading.value || submitting.value })
+onBeforeUnmount(() => { disposed = true })
 </script>
 
 <template>

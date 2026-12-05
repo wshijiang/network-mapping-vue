@@ -7,6 +7,7 @@ import { useRoute } from 'vue-router'
 import AppAlert from '@/components/AppAlert.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
+import { useResourceEvents } from '@/composables/useResourceEvents.js'
 import { inboxSeverityClass } from '@/utils/inbox'
 import {
   changeDetailRows, changeKindLabel, intervalLabel, intervalPresets, monitorProfiles,
@@ -28,7 +29,9 @@ const runs = ref([]), runsNextBefore = ref(null), runsLoading = ref(false)
 const changes = ref([]), changesLoading = ref(false)
 const recentChanges = ref([]), recentNextBefore = ref(null), recentLoading = ref(false)
 const customHours = ref(24)
-let sequence = 0, disposed = false
+let rulesVersion = 0, runsVersion = 0, changesVersion = 0, recentVersion = 0, disposed = false
+let runsBrowsingHistory = false, recentBrowsingHistory = false
+let runsRefreshPending = false, recentRefreshPending = false
 
 const canManage = computed(() => isAdmin.value || monitorUserEnabled.value)
 const dirty = computed(() => Boolean(editor.value?.open) && JSON.stringify(form.value) !== savedForm.value)
@@ -65,20 +68,26 @@ function runStatusClass(status) {
   return 'badge-ghost'
 }
 
-async function loadRules() {
+async function loadRules({ silent = false } = {}) {
   if (disposed) return
-  loading.value = true
+  const request = ++rulesVersion
+  if (!silent) loading.value = true
   try {
     const data = dataOf(await http.get('/api/target-monitor/rules'))
-    if (disposed) return
+    if (disposed || request !== rulesVersion) return
     rules.value = Array.isArray(data?.items) ? data.items : []
     monitorUserEnabled.value = Boolean(data?.monitor_user_enabled)
     isAdmin.value = Boolean(data?.is_admin)
     loadFailed.value = false
+    if (historyRule.value) {
+      const current = rules.value.find(rule => rule.id === historyRule.value.id)
+      if (current) historyRule.value = current
+      else closeHistory()
+    }
   } catch {
-    if (!disposed) loadFailed.value = true
+    if (!disposed && request === rulesVersion) loadFailed.value = true
   } finally {
-    if (!disposed) loading.value = false
+    if (!disposed && request === rulesVersion) loading.value = false
   }
 }
 
@@ -160,31 +169,60 @@ async function deleteRule(rule) {
   finally { busy.value = false }
 }
 
-async function loadRuns(append = false) {
+async function loadRuns(append = false, { background = false } = {}) {
   if (!historyRule.value || disposed) return
-  const request = ++sequence
+  if (background && runsLoading.value) { runsRefreshPending = true; return }
+  const ruleId = historyRule.value.id, request = ++runsVersion
   runsLoading.value = true
   const params = {}
   if (append && runsNextBefore.value) params.before = runsNextBefore.value
   try {
-    const data = dataOf(await http.get(`/api/target-monitor/rules/${historyRule.value.id}/runs`, { params }))
-    if (disposed || request !== sequence) return
-    runs.value = append ? [...runs.value, ...data.items] : data.items
-    runsNextBefore.value = data.next_before
+    const data = dataOf(await http.get(`/api/target-monitor/rules/${ruleId}/runs`, { params }))
+    if (disposed || request !== runsVersion || historyRule.value?.id !== ruleId) return
+    if (background && runsBrowsingHistory) {
+      const latest = new Map(data.items.map(run => [run.id, run]))
+      runs.value = runs.value.map(run => latest.get(run.id) || run)
+    } else {
+      runs.value = append ? [...runs.value, ...data.items] : data.items
+      runsNextBefore.value = data.next_before
+      runsBrowsingHistory = append
+    }
+    const selected = data.items.find(run => run.id === activeRun.value?.id)
+    if (selected) activeRun.value = selected
   } catch { /* 历史加载失败保留已有内容 */ }
-  finally { if (!disposed && request === sequence) runsLoading.value = false }
+  finally {
+    if (!disposed && request === runsVersion) {
+      runsLoading.value = false
+      if (runsRefreshPending) { runsRefreshPending = false; void loadRuns(false, { background: true }) }
+    }
+  }
 }
 
-async function loadRunChanges(runId) {
-  changesLoading.value = true
+async function loadRunChanges(runId, { background = false } = {}) {
+  if (disposed || activeRun.value?.id !== runId) return
+  const request = ++changesVersion
+  if (!background) changesLoading.value = true
   try {
     const data = dataOf(await http.get(`/api/target-monitor/runs/${runId}/changes`))
+    if (disposed || request !== changesVersion || activeRun.value?.id !== runId) return
     changes.value = Array.isArray(data?.items) ? data.items : []
-  } catch { changes.value = [] }
-  finally { changesLoading.value = false }
+    if (data.run?.id === runId) {
+      activeRun.value = data.run
+      runs.value = runs.value.map(run => run.id === runId ? data.run : run)
+    }
+  } catch (error) {
+    if (disposed || request !== changesVersion || activeRun.value?.id !== runId) return
+    if ([403, 404].includes(error.response?.status)) closeHistory()
+    else if (!background) changes.value = []
+  } finally {
+    if (!disposed && request === changesVersion) changesLoading.value = false
+  }
 }
 
 async function openHistory(rule) {
+  ++changesVersion
+  runsBrowsingHistory = false
+  runsRefreshPending = false
   historyRule.value = rule
   activeRun.value = null
   changes.value = []
@@ -194,15 +232,23 @@ async function openHistory(rule) {
   await loadRuns()
 }
 async function openRun(run) {
+  changes.value = []
   activeRun.value = run
   await loadRunChanges(run.id)
 }
 function closeHistory() {
+  ++runsVersion; ++changesVersion
+  runsRefreshPending = false
+  runsLoading.value = false; changesLoading.value = false
+  changes.value = []
   historyDialog.value?.close()
   historyRule.value = null
   activeRun.value = null
 }
 async function openDeepLink(runId) {
+  ++runsVersion
+  runsRefreshPending = false
+  changes.value = []
   historyRule.value = null
   activeRun.value = { id: runId }
   runs.value = []
@@ -210,20 +256,33 @@ async function openDeepLink(runId) {
   await loadRunChanges(runId)
 }
 
-async function loadRecentChanges(append = false) {
-  if (disposed) return
-  const request = ++sequence
+async function loadRecentChanges(append = false, { background = false } = {}) {
+  if (disposed || (background && recentBrowsingHistory)) return
+  if (background && recentLoading.value) { recentRefreshPending = true; return }
+  const request = ++recentVersion
   recentLoading.value = true
   const params = {}
   if (append && recentNextBefore.value) params.before = recentNextBefore.value
   try {
     const data = dataOf(await http.get('/api/target-monitor/changes', { params }))
-    if (disposed || request !== sequence) return
+    if (disposed || request !== recentVersion) return
     recentChanges.value = append ? [...recentChanges.value, ...data.items] : data.items
     recentNextBefore.value = data.next_before
+    recentBrowsingHistory = append
   } catch { /* 保留已有内容 */ }
-  finally { if (!disposed && request === sequence) recentLoading.value = false }
+  finally {
+    if (!disposed && request === recentVersion) {
+      recentLoading.value = false
+      if (recentRefreshPending) { recentRefreshPending = false; void loadRecentChanges(false, { background: true }) }
+    }
+  }
 }
+
+async function refreshCurrentView() {
+  await loadRules()
+  if (!disposed && activeTab.value === 'changes') await loadRecentChanges()
+}
+
 async function switchTab(tab) {
   activeTab.value = tab
   if (tab === 'changes' && !recentChanges.value.length) await loadRecentChanges()
@@ -234,6 +293,14 @@ watch(() => route.query?.run, async (run, previous) => {
   if (run && run !== previous) await openDeepLink(String(run))
 })
 
+useResourceEvents('/api/target-monitor/rules/events', () => loadRules({ silent: true }))
+useResourceEvents(() => activeTab.value === 'changes' ? '/api/target-monitor/changes/events' : null,
+  () => loadRecentChanges(false, { background: true }))
+useResourceEvents(() => historyRule.value ? `/api/target-monitor/rules/${historyRule.value.id}/runs/events` : null,
+  () => loadRuns(false, { background: true }))
+useResourceEvents(() => activeRun.value ? `/api/target-monitor/runs/${activeRun.value.id}/changes/events` : null,
+  () => activeRun.value && loadRunChanges(activeRun.value.id, { background: true }))
+
 onMounted(async () => {
   await loadRules()
   if (disposed) return
@@ -241,7 +308,7 @@ onMounted(async () => {
   if (disposed) return
   if (route.query?.run) await openDeepLink(String(route.query.run))
 })
-onBeforeUnmount(() => { disposed = true; ++sequence })
+onBeforeUnmount(() => { disposed = true; ++rulesVersion; ++runsVersion; ++changesVersion; ++recentVersion })
 </script>
 
 <template>
@@ -250,7 +317,7 @@ onBeforeUnmount(() => { disposed = true; ++sequence })
     <AppAlert v-for="item in alerts" :key="item.id" v-bind="item" @close="alerts = alerts.filter(value => value.id !== item.id)" />
     <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div><h1 class="page-title">{{ tr("目标监控") }}</h1><p class="mt-2 text-sm opacity-60">{{ tr("周期性复扫指定目标，检测端口、服务、标题、证书与 DNS 解析变化，并经站内通知与订阅渠道推送。") }}</p></div>
-      <div class="flex gap-2"><button class="btn btn-sm" :disabled="loading" @click="loadRules">{{ tr("刷新") }}</button><button class="btn btn-neutral btn-sm" :disabled="busy || loadFailed || !canManage" @click="openEditor()">{{ tr("添加监控规则") }}</button></div>
+      <div class="flex gap-2"><button class="btn btn-sm" :disabled="loading" @click="refreshCurrentView">{{ tr("刷新") }}</button><button class="btn btn-neutral btn-sm" :disabled="busy || loadFailed || !canManage" @click="openEditor()">{{ tr("添加监控规则") }}</button></div>
     </div>
     <div v-if="!canManage && !loading" class="alert alert-warning" role="alert">{{ tr("目标监控功能暂未开放，请联系管理员在通知管理中开启“允许用户自助创建监控”。") }}</div>
     <div v-if="loadFailed" class="alert alert-error" role="alert"><span>{{ tr("监控规则加载失败，请刷新后重试。") }}</span><button class="btn btn-sm" @click="loadRules">{{ tr("重试") }}</button></div>
@@ -343,7 +410,10 @@ onBeforeUnmount(() => { disposed = true; ++sequence })
           <div v-if="runsNextBefore" class="flex justify-center"><button class="btn btn-sm" :disabled="runsLoading" @click="loadRuns(true)">{{ tr("加载更多") }}</button></div>
         </template>
         <template v-if="activeRun">
-          <h3 class="border-t border-base-300 pt-3 text-sm font-semibold">{{ tr("变化明细") }}</h3>
+          <div class="flex flex-wrap items-center gap-2 border-t border-base-300 pt-3">
+            <h3 class="text-sm font-semibold">{{ tr("变化明细") }}</h3>
+            <span v-if="activeRun.status" class="badge badge-sm" :class="runStatusClass(activeRun.status)">{{ runStatuses[activeRun.status] || activeRun.status }}</span>
+          </div>
           <p v-if="changesLoading" class="py-4 text-sm opacity-60" role="status">{{ tr("正在加载…") }}</p>
           <p v-else-if="!changes.length" class="py-4 text-sm opacity-60">{{ tr("本次运行没有检测到变化。") }}</p>
           <div v-else class="space-y-3">

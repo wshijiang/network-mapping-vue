@@ -11,15 +11,16 @@ const compiled = compileScript(descriptor, { id: 'discovery-lifecycle' })
 const source = compiled.scriptSetupAst.filter(n => n.type === 'ImportDeclaration').reverse().reduce((s, n) => s.slice(0, n.start) + s.slice(n.end), descriptor.scriptSetup.content)
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 function page(get, post = async () => ({ data: { data: { task_ids: ['task'] } } })) {
-  let mounted, dispose; const timers = new Map(); let count = 0
-  const p = localizedVm(`${source}\n;({jobs,activeId,activeJob,evidence,loading,error,selected,openJob,create,verify,cancel,poll,changePage})`, {
+  let mounted, dispose, resourceChanged; const timers = new Map(); let count = 0
+  const p = localizedVm(`${source}\n;({jobs,activeId,activeJob,evidence,loading,error,selected,openJob,create,verify,cancel,changePage})`, {
+    useResourceEvents: (url, refresh) => { assert.equal(url, "/api/domain-discovery/jobs/events"); resourceChanged = refresh },
     computed, ref, watch, AbortController, discoveryReason, canVerify, selectPage,
     useRoute: () => reactive({ params: {}, query: {} }), useRouter: () => ({ push: () => {} }),
     http: { get, post }, document: { visibilityState: 'visible' },
     onMounted: fn => { mounted = fn }, onBeforeUnmount: fn => { dispose = fn },
     setTimeout: fn => { timers.set(++count, fn); return count }, clearTimeout: id => timers.delete(id),
   })
-  return { ...p, mount: () => mounted(), dispose: () => dispose(), timers }
+  return { ...p, resourceChanged: () => resourceChanged(), mount: () => mounted(), dispose: () => dispose(), timers }
 }
 test('late discovery results cannot replace a newly selected pending job', async () => {
   const result = deferred(), p = page(url => url.endsWith('/results') ? result.promise : Promise.resolve({ data: { data: { id: url.split('/').at(-1), status: url.endsWith('/b') ? 'pending' : 'succeeded' } } }))
@@ -51,11 +52,11 @@ test('server paging requests only the selected page and preserves selected names
   assert.equal(p.selected.value[0], 'p0.example.com')
   p.dispose()
 })
-test('unmount aborts requests and prevents late jobs or polling', async () => {
+test('unmount aborts requests and prevents late jobs or event refreshes', async () => {
   const pending = deferred(); let signal; let calls = 0
   const p = page((url, options) => { calls++; signal = options.signal; return pending.promise })
   const mount = p.mount(); p.dispose(); assert.equal(signal.aborted, true)
-  pending.resolve({ data: { data: [{ id: 'a', status: 'pending' }] } }); await mount; await p.poll()
+  pending.resolve({ data: { data: [{ id: 'a', status: 'pending' }] } }); await mount; await p.resourceChanged()
   assert.equal(p.jobs.value.length, 0); assert.equal(p.timers.size, 0); assert.equal(calls, 1)
 })
 test('DNS submission carries only selected discovered names and reloads submission receipts', async () => {
@@ -92,13 +93,13 @@ test('creation can reuse a completed job outside the history window', async () =
   p.dispose()
 })
 
-test('an older pending job is polled by ID until its results are ready', async () => {
+test('an older pending job refreshes by ID on a resource event until its results are ready', async () => {
   let status = 'pending'
   const p = page(async url => ({ data: { data: url.endsWith('/jobs') ? [] : url.endsWith('/results') ? { evidence: { candidates: [] } } : { id: 'older', status } } }))
   await p.openJob('older')
   assert.equal(p.activeJob.value.status, 'pending'); assert.equal(p.evidence.value, null)
   status = 'succeeded'
-  await p.poll()
+  await p.resourceChanged()
   assert.equal(p.activeJob.value.status, 'succeeded'); assert.notEqual(p.evidence.value, null)
   p.dispose()
 })
@@ -123,14 +124,14 @@ test('a source job detail error is visible and does not request results', async 
   p.dispose()
 })
 
-test('a poll started on an older job cannot reopen it after the user selects another job', async () => {
+test('a resource refresh started on an older job cannot reopen it after the user selects another job', async () => {
   const history = deferred(), calls = []
   const p = page(url => {
     calls.push(url)
     return url.endsWith('/jobs') ? history.promise : Promise.resolve({ data: { data: { id: url.split('/').at(-1), status: 'pending' } } })
   })
   await p.openJob('older')
-  const poll = p.poll()
+  const poll = p.resourceChanged()
   await p.openJob('current')
   history.resolve({ data: { data: [] } }); await poll
   assert.equal(p.activeJob.value.id, 'current')
@@ -147,7 +148,7 @@ test('cancelling a job outside the history window refreshes its displayed status
   p.dispose()
 })
 
-test('a transient detail error during polling preserves the pending job for the next retry', async () => {
+test('a transient detail error during resource refresh preserves the pending job for the next retry', async () => {
   let status = 'pending', unavailable = false
   const p = page(async url => {
     if (url.endsWith('/jobs')) return { data: { data: [] } }
@@ -155,10 +156,10 @@ test('a transient detail error during polling preserves the pending job for the 
     return { data: { data: url.endsWith('/results') ? { evidence: { candidates: [] } } : { id: 'older', status } } }
   })
   await p.openJob('older'); unavailable = true
-  await p.poll()
+  await p.resourceChanged()
   assert.equal(p.activeJob.value.status, 'pending'); assert.notEqual(p.error.value, '')
   unavailable = false; status = 'succeeded'
-  await p.poll()
+  await p.resourceChanged()
   assert.equal(p.activeJob.value.status, 'succeeded'); assert.notEqual(p.evidence.value, null)
   assert.equal(p.error.value, '')
   p.dispose()

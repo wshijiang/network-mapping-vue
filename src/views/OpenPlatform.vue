@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { apiBaseOrigin } from '@/utils/frontendDeployment'
 import { tr } from '../i18n/index.js'
 
@@ -26,7 +27,7 @@ const webhookForm = ref({ url: '', event_types: [], enabled: true }), applicatio
 const endpointIndex = ref(0), credentialId = ref(''), payloadText = ref('{}'), parameterValues = ref({}), invocationResult = ref(''), invocationBusy = ref(false)
 const documentText = ref(''), documentKind = ref('integration'), approvalReason = ref(''), clock = ref(Date.now())
 const policyDatesValid = ref(true), createDatesValid = ref(true), approvalDatesValid = ref(true)
-let pendingAction = null, timer = null, applicationSequence = 0, subscriptionSequence = 0, sectionSequence = 0
+let pendingAction = null, timer = null, applicationSequence = 0, subscriptionSequence = 0, sectionSequence = 0, browsingHistory = false
 
 const section = computed(() => route.path === '/developer/open-api' ? 'apps' : route.path.split('/')[2] || 'overview')
 const isAdmin = computed(() => role.value === 'admin'), isAuditor = computed(() => role.value === 'auditor')
@@ -101,6 +102,7 @@ async function selectApp(id) {
   finally { if (sequence === applicationSequence) loading.value = false }
 }
 async function loadSection(after = null) {
+  browsingHistory = Boolean(after)
   if (!initialized.value) return
   const sequence = ++sectionSequence, target = section.value, filter = appFilter.value, document = documentKind.value, app = route.query.app
   const current = () => sequence === sectionSequence && target === section.value && filter === appFilter.value && document === documentKind.value && app === route.query.app
@@ -237,9 +239,12 @@ watch(documentKind, () => { if (section.value === 'docs') loadSection() })
 onMounted(async () => {
   try { const [s, c] = await Promise.all([api('GET', 'session'), api('GET', 'catalog')]); role.value = s.role; catalog.value = c; await loadApplications(); initialized.value = true; await loadSection() }
   catch (error) { const info = apiError(error); notify('error', info.message, info.requestId) }
-  timer = window.setInterval(() => { clock.value = Date.now(); if (!document.hidden && !loading.value && !acting.value && ['overview', 'jobs', 'deliveries'].includes(section.value)) loadSection() }, 30000)
+  timer = window.setInterval(() => { clock.value = Date.now() }, 30000)
 })
 onBeforeUnmount(() => { ++sectionSequence; ++applicationSequence; ++subscriptionSequence; if (timer) window.clearInterval(timer); clearSecret(); cancelVerification() })
+useResourceEvents(() => initialized.value && ['overview', 'jobs', 'deliveries'].includes(section.value)
+  ? `/api/open-platform/${section.value}/events` : null,
+  () => { if (!browsingHistory) return loadSection() }, { busy: () => loading.value || acting.value })
 </script>
 
 <template>

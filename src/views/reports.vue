@@ -6,6 +6,7 @@ import { useRouter } from 'vue-router'
 import AppAlert from '@/components/AppAlert.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import http from '@/utils/http'
+import { useResourceEvents } from '@/composables/useResourceEvents.js'
 import { timeSettings } from '../i18n/time.js'
 import { defaultReportSubscriptions, reportDate, reportPeriod, reportPeriodTypes, reportStatuses, reportSubscriptionPayload, reportTypeLabel } from '@/utils/reports'
 
@@ -30,7 +31,6 @@ const subscriptions = ref(defaultReportSubscriptions())
 const subscriptionError = ref('')
 const savingSubscription = ref(false)
 const pages = computed(() => Math.max(1, Math.ceil(total.value / 20)))
-let timer
 let controller
 let disposed = false
 
@@ -39,7 +39,6 @@ function alert(type, title) {
 }
 
 async function loadReports({ silent = false } = {}) {
-  clearTimeout(timer)
   controller?.abort()
   const request = new AbortController()
   controller = request
@@ -59,9 +58,6 @@ async function loadReports({ silent = false } = {}) {
   } finally {
     if (!request.signal.aborted && !disposed) {
       loading.value = false
-      if (reports.value.some((r) => ['queued', 'waiting_data', 'generating'].includes(r.status))) {
-        timer = setTimeout(() => loadReports({ silent: true }), 5000)
-      }
     }
   }
 }
@@ -144,10 +140,12 @@ async function savePlan(plan) {
 watch(isAdmin, (value) => { if (value) loadSettings() }, { immediate: true })
 watch(() => timeSettings.timezone, () => { if (isAdmin.value) loadSettings() })
 
+useResourceEvents('/api/reports/events', () => loadReports({ silent: true }))
+
 watch(filter, () => { if (page.value !== 1) page.value = 1; else loadReports() })
 watch(page, () => loadReports())
 onMounted(async () => { await Promise.all([loadReports(), loadSubscriptions()]) })
-onBeforeUnmount(() => { disposed = true; clearTimeout(timer); controller?.abort() })
+onBeforeUnmount(() => { disposed = true; controller?.abort() })
 </script>
 
 <template>

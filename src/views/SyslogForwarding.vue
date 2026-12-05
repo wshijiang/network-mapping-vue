@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, useId } from 'vue'
@@ -218,7 +219,6 @@ async function removeTarget(index) {
 
 const status = ref({ enabled: false, queue: { capacity: 0, enqueueDrops: 0 }, proxy: { mode: 'direct', endpoint: null, remoteDns: false }, targets: [] })
 const statusLoading = ref(false)
-let statusTimer = null
 
 const statusById = computed(() => Object.fromEntries(status.value.targets.map((item) => [item.id, item])))
 
@@ -230,13 +230,17 @@ function stateBadge(target) {
   return { get text() { return tr("连接中") }, class: 'badge-warning' }
 }
 
+let disposed = false, statusVersion = 0, jobsVersion = 0
+
 async function loadStatus({ silent = false } = {}) {
-  if (statusLoading.value) return
+  if (disposed || statusLoading.value) return
+  const version = ++statusVersion
   statusLoading.value = true
   try {
     const response = await http.get('/api/syslog/status')
-    if (response.data?.success === true) status.value = response.data.data
+    if (!disposed && version === statusVersion && response.data?.success === true) status.value = response.data.data
   } catch (error) {
+    if (disposed || version !== statusVersion) return
     console.error('load syslog status failed', error)
     if (!silent) pushAlert('error', tr("Syslog 状态加载失败"), tr("请稍后重试。"))
   } finally {
@@ -426,11 +430,13 @@ const backfillStatusLabels = {
 }
 
 async function loadJobs() {
+  if (disposed) return
+  const version = ++jobsVersion
   try {
     const response = await http.get('/api/syslog/backfill')
-    if (response.data?.success === true) backfillJobs.value = response.data.data || []
+    if (!disposed && version === jobsVersion && response.data?.success === true) backfillJobs.value = response.data.data || []
   } catch (error) {
-    console.error('load syslog backfill jobs failed', error)
+    if (!disposed && version === jobsVersion) console.error('load syslog backfill jobs failed', error)
   }
 }
 
@@ -492,14 +498,10 @@ onMounted(() => {
   loadStatus()
   loadStats()
   loadJobs()
-  statusTimer = setInterval(() => {
-    loadStatus({ silent: true })
-    loadJobs()
-  }, 10000)
 })
-onBeforeUnmount(() => {
-  if (statusTimer) clearInterval(statusTimer)
-})
+onBeforeUnmount(() => { disposed = true; statusVersion++; jobsVersion++ })
+useResourceEvents('/api/syslog/status/events', () => loadStatus({ silent: true }), { busy: () => statusLoading.value })
+useResourceEvents('/api/syslog/backfill/events', loadJobs)
 </script>
 
 <template>

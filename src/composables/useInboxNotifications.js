@@ -1,24 +1,20 @@
 import { ref } from 'vue'
 import http from '../utils/http.js'
+import { observeResource } from '../utils/resourceEvents.js'
 
-const POLL_MS = 30000
-const MAX_BACKOFF_MS = 120000
 const ZERO_CATEGORIES = { task: 0, monitor: 0, alert: 0, security: 0, report: 0 }
 
-// 工厂便于注入 http/定时器/文档做单元测试；应用使用下方模块级单例，
-// 铃铛与收件箱页共享同一份未读状态与轮询。
+// 铃铛与收件箱共享当前用户资源流和未读状态。工厂允许注入查询和事件观察器。
 export function createInboxNotifications({
   httpClient = http,
-  timers = globalThis,
-  visibility = typeof document !== 'undefined' ? document : null,
+  observe = observeResource,
 } = {}) {
   const unreadCount = ref(0)
   const byCategory = ref({ ...ZERO_CATEGORIES })
   const recent = ref([])
   const recentLoading = ref(false)
   const prefs = ref({ task: true, monitor: true, alert: true, security: true, report: true })
-  let timer = null
-  let delay = POLL_MS
+  let stopObservation = null
   let running = false
   let countController = null
   let recentController = null
@@ -34,33 +30,22 @@ export function createInboxNotifications({
       if (response.data?.success !== true || !data) throw new Error('invalid inbox count response')
       unreadCount.value = Number(data.count) || 0
       byCategory.value = { ...ZERO_CATEGORIES, ...data.by_category }
-      delay = POLL_MS
     } catch {
       if (controller.signal.aborted) return
-      delay = Math.min(delay * 2, MAX_BACKOFF_MS)
     }
-  }
-
-  function schedule() {
-    if (!running) return
-    timers.clearTimeout(timer)
-    timer = timers.setTimeout(async () => {
-      if (!running) return
-      if (!visibility?.hidden) await refreshCounts()
-      schedule()
-    }, delay)
   }
 
   async function start() {
     if (running) return
     running = true
+    stopObservation = observe('/api/inbox/events', refreshCounts)
     await refreshCounts()
-    schedule()
   }
 
   function stop() {
     running = false
-    timers.clearTimeout(timer)
+    stopObservation?.()
+    stopObservation = null
     countController?.abort()
     recentController?.abort()
     unreadCount.value = 0
@@ -125,15 +110,7 @@ export function createInboxNotifications({
     return prefs.value
   }
 
-  function onVisibilityChange() {
-    if (running && !visibility?.hidden) refreshCounts().then(schedule)
-  }
-  visibility?.addEventListener?.('visibilitychange', onVisibilityChange)
-
-  function dispose() {
-    stop()
-    visibility?.removeEventListener?.('visibilitychange', onVisibilityChange)
-  }
+  function dispose() { stop() }
 
   return {
     unreadCount, byCategory, recent, recentLoading, prefs,

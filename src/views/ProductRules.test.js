@@ -13,13 +13,15 @@ const source = compiled.scriptSetupAst.filter(node => node.type === 'ImportDecla
 const fixture = () => ({ generation: 1, draft_reason: '', document: { schema_version: 2, rules: [{ id: 'sample', enabled: true }] }, draft: { schema_version: 2, rules: [{ id: 'sample', enabled: true }] } })
 const response = value => ({ data: { success: true, data: value } })
 function createPage(get) {
+  const observations = []
   const page = vm.runInNewContext(`${source}\n;({ load, apply, toggle, document, reason, dirty, loading, status, confirmDialog })`, {
+    useResourceEvents: (url, refresh, options) => observations.push({ url, refresh, options }), window: { document: { visibilityState: 'visible' } },
     ...rules, computed, ref, http: { get }, AbortController,
     tr: value => value, useUnsavedChanges: () => {}, onMounted: () => {}, onBeforeUnmount: () => {},
   })
   page.confirmDialog.value = { ask: async () => true }
   page.apply(fixture())
-  return page
+  return { ...page, observations }
 }
 
 for (const edit of ['rule', 'reason']) {
@@ -57,4 +59,15 @@ test('failed reload retains existing local edits', async () => {
   assert.equal(page.reason.value, 'keep this reason')
   assert.equal(page.dirty.value, true)
   assert.equal(page.loading.value, false)
+})
+
+
+test('a progress event updates status without replacing draft edits', async () => {
+  const page = createPage(async () => response({ generation: 2, revision: 7, backfills: [] }))
+  page.reason.value = 'keep edited reason'
+  page.document.value.rules[0].enabled = false
+  await page.observations[0].refresh()
+  assert.equal(page.reason.value, 'keep edited reason')
+  assert.equal(page.document.value.rules[0].enabled, false)
+  assert.equal(page.dirty.value, true)
 })

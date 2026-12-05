@@ -19,9 +19,11 @@ function deferred() {
 }
 function createPage(get, request = async () => ({ data: { success: true, data: {} } })) {
   let mount, dispose
+  const observations = []
   const timers = new Map()
   let nextTimer = 0
   const page = localizedVm(`${source}\n;({ loadChannels, loadHistory, channels, deliveries, loadFailed, historyFailed, form, save, bindingDialog, bindingCode, bindingStatus, startBinding, closeBinding, prefs, prefsDirty, prefsFailed, loadPrefs, savePrefs })`, {
+    useResourceEvents: (url, refresh, options) => observations.push({ url, refresh, options }),
     computed, ref, useId: () => 'notification-test-field', channelForm, channelPayload, defaultNotificationPrefs, validateChannel, validateNotificationPrefs, AbortController, crypto: globalThis.crypto,
     http: Object.assign(request, { get }), useUnsavedChanges: () => {},
     onMounted: (callback) => { mount = callback },
@@ -34,7 +36,7 @@ function createPage(get, request = async () => ({ data: { success: true, data: {
       clearTimeout: (id) => { timers.delete(id) },
     },
   })
-  return { ...page, timers, mount: () => mount(), dispose: () => dispose() }
+  return { ...page, observations, timers, mount: () => mount(), dispose: () => dispose() }
 }
 const channels = { data: { success: true, data: [{ id: 'channel' }] } }
 const history = { data: { success: true, data: { items: [{ id: 'delivery' }], next_before: null } } }
@@ -72,14 +74,14 @@ test('unmount during history loading discards late results and does not create a
   assert.equal(page.timers.size, 0)
 })
 
-test('normal polling is removed on unmount and an already queued callback cannot make requests', async () => {
+test('healthy notification subscriptions need no polling and a queued callback cannot run after unmount', async () => {
   const requests = []
   const page = createPage(async (url) => { requests.push(url); return url.endsWith('/channels') ? channels : history })
   await page.mount()
   assert.equal(page.channels.value.length, 1)
   assert.equal(page.deliveries.value.length, 1)
-  assert.equal(page.timers.size, 1)
-  const callback = [...page.timers.values()][0]
+  assert.equal(page.timers.size, 0)
+  const callback = page.observations[0].refresh
   page.dispose()
   callback()
   assert.equal(page.timers.size, 0)
@@ -163,7 +165,7 @@ test('changing the application clears its old personal recipient and disables de
   page.dispose()
 })
 
-test('binding shows the one-time command, polls status and stops polling when closed', async () => {
+test('binding shows the one-time command and releases its selected-resource subscription when closed', async () => {
   const requests = []
   const request = async () => ({ data: { success: true, data: {} } })
   request.post = async (url, body) => { requests.push({ url, body }); return { data: { success: true, data: { code: 'ABC123', expires_at: 'later' } } } }
@@ -174,8 +176,10 @@ test('binding shows the one-time command, polls status and stops polling when cl
   assert.equal(requests[0].body.expected_revision, 7)
   assert.equal(page.bindingCode.value, 'ABC123')
   assert.equal(page.bindingStatus.value.connection_status, 'connected')
-  assert.equal(page.timers.size, 1)
+  assert.equal(page.timers.size, 0)
+  assert.equal(page.observations[1].url(), '/api/notifications/channels/channel/feishu-binding/events')
   page.closeBinding()
+  assert.equal(page.observations[1].url(), null)
   assert.equal(page.bindingCode.value, '')
   assert.equal(page.timers.size, 0)
   page.dispose()

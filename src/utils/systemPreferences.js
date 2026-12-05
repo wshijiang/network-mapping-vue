@@ -1,4 +1,5 @@
 import http from './http'
+import { observeResource } from './resourceEvents'
 import { applyTimeSettings } from './systemTime'
 
 let pending
@@ -13,11 +14,27 @@ export async function loadSystemPreferences() {
 }
 
 export function syncSystemPreferences() {
+  let stop, disposed = false
   const refresh = () => {
-    if (document.visibilityState === 'visible') loadSystemPreferences().catch(() => {})
+    if (!disposed && document.visibilityState === 'visible') return loadSystemPreferences().catch(() => {})
   }
+  const refreshAfterPending = async () => {
+    // A manual/focus read may have started before this change committed.
+    if (pending) await pending.catch(() => {})
+    return refresh()
+  }
+  const start = () => { if (!disposed && !stop) stop = observeResource('/api/system/preferences/events', refreshAfterPending) }
+  const suspend = () => { stop?.(); stop = null }
   window.addEventListener('focus', refresh)
   document.addEventListener('visibilitychange', refresh)
-  const timer = window.setInterval(refresh, 30_000)
-  window.addEventListener('pagehide', () => window.clearInterval(timer), { once: true })
+  window.addEventListener('pagehide', suspend)
+  window.addEventListener('pageshow', start)
+  start()
+  return () => {
+    disposed = true; suspend()
+    window.removeEventListener('focus', refresh)
+    document.removeEventListener('visibilitychange', refresh)
+    window.removeEventListener('pagehide', suspend)
+    window.removeEventListener('pageshow', start)
+  }
 }

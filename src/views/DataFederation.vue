@@ -6,6 +6,7 @@ import AppAlert from '@/components/AppAlert.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import http from '@/utils/http'
+import { useResourceEvents } from '@/composables/useResourceEvents.js'
 import {
   FIELD_LABELS,
   KIND_NAMES,
@@ -400,32 +401,24 @@ const runs = ref([])
 const runsTotal = ref(0)
 const runsLoading = ref(false)
 const runStatusFilter = ref('')
-let runRefreshTimer = null
+let runsRequest = 0, runsDisposed = false
 
-async function loadRuns() {
+async function loadRuns({ silent = false } = {}) {
+  if (runsDisposed) return
+  const request = ++runsRequest
   runsLoading.value = true
   try {
     const response = await http.get('/api/federation/runs', {
       params: { status: runStatusFilter.value || undefined, limit: 20, offset: 0 },
     })
+    if (runsDisposed || request !== runsRequest) return
     runs.value = response.data?.data?.items || []
     runsTotal.value = response.data?.data?.total || 0
   } catch (error) {
+    if (runsDisposed || request !== runsRequest || silent) return
     pushAlert('error', tr('联测记录加载失败'), errorMessage(error, tr('请检查服务端连接。')))
   } finally {
-    runsLoading.value = false
-  }
-}
-
-const hasActiveRun = computed(() => runs.value.some((run) => isRunActive(run.status)))
-
-function scheduleRunRefresh() {
-  clearTimeout(runRefreshTimer)
-  if (hasActiveRun.value) {
-    runRefreshTimer = setTimeout(async () => {
-      await loadRuns()
-      scheduleRunRefresh()
-    }, 2000)
+    if (!runsDisposed && request === runsRequest) runsLoading.value = false
   }
 }
 
@@ -507,8 +500,7 @@ async function submitManualRun() {
       pushAlert('success', tr('联测 run 已创建'), tr('后台执行中，可在联测记录查看进度。'))
       manualModalOpen.value = false
       await loadRuns()
-      scheduleRunRefresh()
-    } else {
+        } else {
       pushAlert('error', tr('创建失败'), response.data?.message || '')
     }
   } catch (error) {
@@ -520,10 +512,10 @@ async function submitManualRun() {
 
 onMounted(async () => {
   await Promise.all([loadSchema(), loadSources(), loadPolicy(), loadRuns()])
-  scheduleRunRefresh()
 })
 
-onBeforeUnmount(() => clearTimeout(runRefreshTimer))
+useResourceEvents('/api/federation/runs/events', () => loadRuns({ silent: true }))
+onBeforeUnmount(() => { runsDisposed = true; ++runsRequest })
 </script>
 
 <template>

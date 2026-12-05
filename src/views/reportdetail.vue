@@ -8,6 +8,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ReportTrendChart from '@/components/ReportTrendChart.vue'
 import http from '@/utils/http'
+import { useResourceEvents } from '@/composables/useResourceEvents.js'
 import { deliveryStatuses, reportCsv, reportDate, reportTimezone, reportPeriod, reportStatuses, reportTypeLabel } from '@/utils/reports'
 import { deliveryReason } from '@/utils/notifications'
 
@@ -29,7 +30,6 @@ const alerts = ref([])
 const deliveryError = ref('')
 const sendDialog = ref(null)
 let controller
-let timer
 let disposed = false
 const payload = computed(() => report.value?.payload)
 const cards = computed(() => [
@@ -44,7 +44,6 @@ function signed(value, suffix) { return value == null ? tr("上期为 0 或无�
 function seconds(value) { return tr("{0} 秒", [(Number(value || 0) / 1000).toFixed(1)]) }
 
 async function load({ silent = false } = {}) {
-  clearTimeout(timer)
   controller?.abort()
   const request = new AbortController()
   controller = request
@@ -71,9 +70,6 @@ async function load({ silent = false } = {}) {
   } finally {
     if (!request.signal.aborted && !disposed) {
       loading.value = false
-      if (!error.value && (['queued', 'waiting_data', 'generating'].includes(report.value?.status) || deliveries.value.some((d) => ['pending', 'sending'].includes(d.status)))) {
-        timer = setTimeout(() => load({ silent: true }), 5000)
-      }
     }
   }
 }
@@ -134,9 +130,11 @@ function exportCsv() {
 }
 function printReport() { window.print() }
 
+useResourceEvents(() => `/api/reports/${route.params.id}/events`, () => load({ silent: true }))
+
 watch(() => route.params.id, () => { report.value = null; deliveries.value = []; deliveryError.value = ''; load() }, { immediate: true })
 watch(isAdmin, (value) => { if (value && report.value && !disposed) load({ silent: true }) })
-onBeforeUnmount(() => { disposed = true; clearTimeout(timer); controller?.abort() })
+onBeforeUnmount(() => { disposed = true; controller?.abort() })
 </script>
 
 <template>

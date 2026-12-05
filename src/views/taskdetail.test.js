@@ -21,64 +21,62 @@ function taskResponse(webStatus, osStatus = 'identified', status = 'succeeded', 
 }
 
 function createPage(responses) {
-  const timers = new Map(), requests = []
-  let dispose, nextTimer = 0
-  const page = localizedVm(`${source}\n;({ loadTask, task })`, {
+  const requests = []
+  let dispose, observation
+  const page = localizedVm(`${source}\n;({ loadTask, task, selectedExecutionId })`, {
     computed, ref, inject: () => ref(null), isProjectionPending, projectionMessage,
     useRoute: () => ({ params: { taskid: 'task-id' } }), useRouter: () => ({}),
-    // Drive the first load explicitly so its asynchronous completion can be awaited.
     watch: () => {}, onBeforeUnmount: callback => { dispose = callback },
-    http: { get: async (url, options) => { requests.push({ url, options }); return responses.shift() } },
-    window: {
-      clearTimeout: id => timers.delete(id),
-      setTimeout: (callback, delay) => { const id = ++nextTimer; timers.set(id, { callback, delay }); return id },
-    },
+    useResourceEvents: (url, refresh, options) => { observation = { url, refresh, options } },
+    http: { get: async (url, options) => { requests.push({ url, options }); const response = responses.shift(); return typeof response === 'function' ? response() : response } },
     console,
   })
-  return { ...page, timers, requests, dispose: () => dispose() }
+  return { ...page, observation, requests, dispose: () => dispose() }
 }
 
-test('a completed task keeps polling pending Web evidence and stops after identification', async () => {
-  const page = createPage([taskResponse('pending'), taskResponse('identified')])
+test('task observation keeps its resource and selected execution semantics', async () => {
+  const page = createPage([taskResponse('pending')])
+  assert.equal(page.observation.url(), '/api/task/task-id/events')
   await page.loadTask()
-  assert.equal(page.timers.size, 1)
-  const timer = [...page.timers.values()][0]
-  assert.equal(timer.delay, 30000)
-  await timer.callback()
+  assert.equal(page.observation.url(), '/api/task/task-id/events?execution_id=selected-execution')
+  assert.deepEqual(Array.from(page.observation.options.settleDelays), [2000, 10000, 30000])
+  page.dispose()
+})
+
+test('completed tasks still refresh Web and OS identification on resource events', async () => {
+  const page = createPage([taskResponse('pending', 'pending'), taskResponse('identified', 'identified')])
+  await page.loadTask()
+  await page.observation.refresh()
   assert.equal(page.requests.length, 2)
-  assert.equal(page.requests[1].url, '/api/task/task-id')
   assert.equal(page.requests[1].options.params.execution_id, 'selected-execution')
   assert.equal(page.task.value.results[0].ports[0].web.status, 'identified')
-  assert.equal(page.timers.size, 0)
+  assert.equal(page.task.value.results[0].ports[0].os.status, 'identified')
   page.dispose()
 })
 
-test('terminal or absent Web results do not keep a completed task polling', async () => {
-  for (const status of ['identified', 'unknown', 'partial', 'unsupported', 'not_web', undefined]) {
-    const page = createPage([taskResponse(status)])
-    await page.loadTask()
-    assert.equal(page.timers.size, 0, status)
-    page.dispose()
-  }
-})
-
-test('OS inference, execution and projection work still keep task details refreshing', async () => {
-  for (const response of [taskResponse('unknown', 'pending'), taskResponse('unknown', 'identified', 'running'), taskResponse('unknown', 'identified', 'succeeded', 'retrying')]) {
-    const page = createPage([response])
-    await page.loadTask()
-    assert.equal(page.timers.size, 1)
-    page.dispose()
-    assert.equal(page.timers.size, 0)
-  }
-})
-
-test('unmount clears a pending Web refresh and late responses cannot schedule another timer', async () => {
-  const page = createPage([taskResponse('pending'), taskResponse('pending')])
+test('late responses cannot replace a newer selected execution', async () => {
+  let release
+  const older = taskResponse('pending')
+  const newer = taskResponse('identified')
+  newer.data.data.selected_execution_id = 'new-execution'
+  const page = createPage([() => new Promise(resolve => { release = resolve }), newer])
+  const first = page.loadTask()
   await page.loadTask()
-  const loading = page.loadTask({ silent: true })
+  release(older); await first
+  assert.equal(page.selectedExecutionId.value, 'new-execution')
+  assert.equal(page.task.value.results[0].ports[0].web.status, 'identified')
   page.dispose()
-  await loading
-  assert.equal(page.timers.size, 0)
+})
+
+test('unmount ignores in-flight responses and future refresh callbacks', async () => {
+  let release
+  const page = createPage([() => new Promise(resolve => { release = resolve })])
+  const request = page.loadTask()
+  page.dispose()
+  release(taskResponse('pending')); await request
+  assert.equal(page.task.value, null)
+  await page.observation.refresh()
+  assert.equal(page.requests.length, 1)
 })
 
 // Existing business fixtures select Chinese explicitly; locale behavior has its own tests.

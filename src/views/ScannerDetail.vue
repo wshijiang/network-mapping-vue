@@ -1,4 +1,5 @@
 <script setup>
+import { useResourceEvents } from '@/composables/useResourceEvents'
 import { tr } from '../i18n/index.js'
 
 import { nativeServices, udpServices } from '@/utils/serviceDetection'
@@ -82,8 +83,11 @@ const scannerStatus = computed(() => {
   return { get text() { return tr("离线") }, class: 'badge-error' }
 })
 
+let detailVersion = 0, disposed = false
+
 async function loadScanner({ silent = false } = {}) {
-  if (!scannerId.value) return
+  if (disposed || !scannerId.value) return
+  const version = ++detailVersion, id = scannerId.value
   if (!silent) isLoading.value = true
   if (!silent) {
     loadFailed.value = false
@@ -92,7 +96,8 @@ async function loadScanner({ silent = false } = {}) {
   }
 
   try {
-    const response = await http.get(`/api/scanner/${scannerId.value}`)
+    const response = await http.get(`/api/scanner/${id}`)
+    if (disposed || version !== detailVersion || id !== scannerId.value) return
     if (response.data?.success !== true || !response.data?.data) {
       throw new Error(tr("服务器未返回有效扫描器信息"))
     }
@@ -106,13 +111,14 @@ async function loadScanner({ silent = false } = {}) {
       }
     }
   } catch (error) {
+    if (disposed || version !== detailVersion) return
     console.error('load scanner detail failed', error)
     if (!silent) {
       notFound.value = error?.response?.status === 404
       loadFailed.value = !notFound.value
     }
   } finally {
-    isLoading.value = false
+    if (!disposed && version === detailVersion) isLoading.value = false
   }
 }
 
@@ -180,15 +186,15 @@ async function deleteScanner() {
   }
 }
 
-let refreshTimer
+
 
 watch(scannerId, () => {
   loadScanner()
-  window.clearInterval(refreshTimer)
-  refreshTimer = window.setInterval(() => loadScanner({ silent: true }), 30000)
 }, { immediate: true })
 
-onBeforeUnmount(() => window.clearInterval(refreshTimer))
+
+useResourceEvents(() => scannerId.value ? `/api/scanner/${scannerId.value}/events` : null, () => loadScanner({ silent: true }), { busy: () => isLoading.value || actionLoading.value })
+onBeforeUnmount(() => { disposed = true; detailVersion++ })
 </script>
 
 <template>
