@@ -591,8 +591,8 @@ onMounted(() => {
         </section>
 
         <section class="rounded-xl border border-base-300 bg-base-100 p-5 shadow-sm">
-          <h2 class="mb-3 font-semibold">{{ tr('关联域名') }}</h2>
-          <AssetDomains :asset="summary" />
+          <h2 class="mb-3 font-semibold">{{ tr('域名') }}</h2>
+          <AssetDomains :domains="summary.domains" />
         </section>
 
         <section class="overflow-hidden rounded-xl border border-base-300 bg-base-100 shadow-sm">

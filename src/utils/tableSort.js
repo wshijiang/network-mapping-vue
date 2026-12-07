@@ -4,7 +4,6 @@ import { osLabel } from './osDetection.js'
 import { technologyLabel } from './webDetection.js'
 import { formatLocation } from './location.js'
 import { serviceLabel } from './serviceDetection.js'
-import { assetDomainEntries } from './assetDomains.js'
 
 // Lexicographic key that orders IP addresses numerically. IPv4 octets are
 // zero-padded to 3 digits; IPv6 groups are expanded ("::") and padded to 4 hex
@@ -36,7 +35,7 @@ function finiteNumber(value) {
 // for that column (null sorts last in both directions).
 export const sortKeys = {
   ip: (item) => (item.ip_address ? ipSortKey(item.ip_address) : null),
-  domains: (item) => assetDomainEntries(item)[0]?.name || null,
+  domains: (item) => item.domains?.[0] || null,
   port: (item) => (item.port == null || item.port === '' ? null : finiteNumber(item.port)),
   protocol: (item) => item.protocol || null,
   service: (item) => (item.service ? serviceLabel(item.service) : null),

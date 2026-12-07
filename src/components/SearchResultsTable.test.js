@@ -26,7 +26,7 @@ test('search results table renders fixed columns, compact cells and the tech bad
     const items = [
       {
         ip_address: '192.168.1.10', port: 443, protocol: 'tcp', service: 'https', banner: 'nginx/1.25.3',
-        domains: ['host.example.com'], tls_names: ['host.example.com', '*.cert.example.com', '192.168.1.10'],
+        domains: ['host.example.com'], tls_names: ['*.cert.example.com', 'cert.example.com'],
         federation_domain: 'provider.example.com',
         os: { status: 'identified', family: 'linux', distribution: 'ubuntu', confidence: 'medium' },
         web: { status: 'identified', technologies: [
@@ -52,10 +52,10 @@ test('search results table renders fixed columns, compact cells and the tech bad
     assert.equal((html.match(/aria-sort=/g) || []).length, 12)
     assert.match(html, /table-fixed/)
     assert.match(html, /管理显示列/)
-    assert.match(html, /关联域名/)
+    assert.match(html, />域名<\/span>/)
+    assert.doesNotMatch(html, /关联域名/)
     assert.match(html, /q=domain\+%3D\+%22host\.example\.com%22&amp;generate=0/)
-    assert.match(html, /q=tls\.san\+%3D\+%22\*\.cert\.example\.com%22&amp;generate=0/)
-    assert.match(html, /provider\.example\.com/)
+    assert.doesNotMatch(html, /cert\.example\.com|provider\.example\.com/)
 
     // Tech chips render fully with icons. The "共N条" badge only appears when the
     // chips overflow the column, so at rest (SSR) it is absent.
