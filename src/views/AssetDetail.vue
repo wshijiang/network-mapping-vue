@@ -12,6 +12,7 @@ import IntelEvidence from '../components/IntelEvidence.vue'
 import WebTechnologies from '@/components/WebTechnologies.vue'
 import WebTechnologyTrademarkNotice from '@/components/WebTechnologyTrademarkNotice.vue'
 import AssetFavicon from '@/components/AssetFavicon.vue'
+import AssetDomains from '@/components/AssetDomains.vue'
 import OsFingerprint from '@/components/OsFingerprint.vue'
 import CellText from '@/components/CellText.vue'
 import ColumnSettingsModal from '@/components/ColumnSettingsModal.vue'
@@ -587,6 +588,11 @@ onMounted(() => {
             <div class="rounded-lg bg-base-200 p-4"><p class="text-xs opacity-60">{{ tr("数据来源") }}</p><p class="mt-1 text-2xl font-semibold">{{ summary.scanner_count }}</p></div>
             <div class="rounded-lg bg-base-200 p-4"><p class="text-xs opacity-60">{{ tr("观察记录") }}</p><p class="mt-1 text-2xl font-semibold">{{ summary.observation_count }}</p></div>
           </div>
+        </section>
+
+        <section class="rounded-xl border border-base-300 bg-base-100 p-5 shadow-sm">
+          <h2 class="mb-3 font-semibold">{{ tr('关联域名') }}</h2>
+          <AssetDomains :asset="summary" />
         </section>
 
         <section class="overflow-hidden rounded-xl border border-base-300 bg-base-100 shadow-sm">

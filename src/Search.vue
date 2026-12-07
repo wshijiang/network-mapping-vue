@@ -22,7 +22,8 @@ const MAX_HISTORY = 12
 const PAGE_SIZE = 50
 const MAX_RESULT_WINDOW = 10000
 
-const initialQuery = new URLSearchParams(window.location.search).get('q')?.trim() || ''
+const searchParams = new URLSearchParams(window.location.search)
+const initialQuery = searchParams.get('q')?.trim() || ''
 const searchInput = ref(initialQuery)
 const searchHistory = ref([])
 const showSearchCard = ref(false)
@@ -334,7 +335,7 @@ function resetSearch() {
   errorSpan.value = null
 }
 
-function doSearch() {
+function doSearch({ generateIfNeeded = true } = {}) {
   const query = searchInput.value.trim()
   if (!query) {
     resetSearch()
@@ -352,7 +353,7 @@ function doSearch() {
     domainRun.value++
     return
   }
-  runSearch(0, searchMode.value === 'mapping')
+  runSearch(0, generateIfNeeded && searchMode.value === 'mapping')
 }
 
 function changeStatisticsGroup(group) {
@@ -445,7 +446,7 @@ onMounted(() => {
   http.get('/api/access').then(response => { currentAccess.value = response.data?.data || null }).catch(() => {})
   document.addEventListener('mousedown', onDocumentClick)
   // 深链接：/search.html?q=<语句>（favicon「按此图标搜索」等入口使用）。
-  if (initialQuery) doSearch()
+  if (initialQuery) doSearch({ generateIfNeeded: searchParams.get('generate') !== '0' })
 })
 
 onBeforeUnmount(() => {

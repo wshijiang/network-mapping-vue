@@ -19,6 +19,7 @@ import WebTechnologyTrademarkNotice from '@/components/WebTechnologyTrademarkNot
 import CellText from '@/components/CellText.vue'
 import AutoTooltip from '@/components/AutoTooltip.vue'
 import AssetFavicon from '@/components/AssetFavicon.vue'
+import AssetDomains from '@/components/AssetDomains.vue'
 
 const props = defineProps({
   items: { type: Array, required: true },
@@ -31,6 +32,7 @@ const props = defineProps({
 // computed 而非 setup 常量：tr() 读取响应式 locale，语言切换时表头随页面更新。
 const columns = computed(() => [
   { key: 'ip', label: 'IP', default: 170, min: 140 },
+  { key: 'domains', label: tr('关联域名'), default: 205, min: 150 },
   { key: 'port', label: tr("端口"), default: 80, min: 80, natural: true },
   { key: 'protocol', label: tr("协议"), default: 84, min: 84, natural: true },
   { key: 'service', label: tr("服务"), default: 110, min: 96 },
@@ -136,6 +138,7 @@ function rowKey(item) {
                   </div>
                 </div>
               </td>
+              <td v-else-if="column.key === 'domains'"><AssetDomains :asset="item" compact /></td>
               <td v-else-if="column.key === 'port'">{{ item.port ?? '-' }}</td>
               <td v-else-if="column.key === 'protocol'">{{ item.protocol ?? '-' }}</td>
               <td v-else-if="column.key === 'service'" class="service-cell">

@@ -75,6 +75,8 @@ has_endpoint(port = 80) AND has_endpoint(port = 443)
 完整语法、字段表、标签和跨端点语义参见服务端仓库的
 [资产搜索语法与 API](https://github.com/wshijiang/network-mapping/blob/main/docs/SEARCH_SYNTAX.md)。
 
+测绘结果的「关联域名」列展示 IP 的 DNS 名称、端点证书名称和当前联测结果提供的域名。点击 DNS 或证书名称可按 `domain` 或 `tls.san` 查询。打开 IP 资产详情可以查看当前可见的 DNS 名称与该 IP 各端点的证书名称。来源标签区分 DNS 解析、证书和联测证据。
+
 ### 搜索统计
 
 搜索框下方的标签行右端提供「测绘／统计」单选组。首次打开时默认测绘，之后沿用同一

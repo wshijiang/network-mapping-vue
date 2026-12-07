@@ -26,6 +26,8 @@ test('search results table renders fixed columns, compact cells and the tech bad
     const items = [
       {
         ip_address: '192.168.1.10', port: 443, protocol: 'tcp', service: 'https', banner: 'nginx/1.25.3',
+        domains: ['host.example.com'], tls_names: ['host.example.com', '*.cert.example.com', '192.168.1.10'],
+        federation_domain: 'provider.example.com',
         os: { status: 'identified', family: 'linux', distribution: 'ubuntu', confidence: 'medium' },
         web: { status: 'identified', technologies: [
           { id: 'nginx', name: 'nginx' }, { id: 'jquery', name: 'jQuery' }, { id: 'vue', name: 'Vue' },
@@ -44,12 +46,16 @@ test('search results table renders fixed columns, compact cells and the tech bad
     ]
     const html = await renderToString(createSSRApp(component, { items }))
 
-    // Eleven data columns; the settings button overlays the last header cell
+    // The settings button overlays the last header cell
     // instead of owning a column, so it costs the data columns no width.
-    assert.equal((html.match(/<col /g) || []).length, 11)
-    assert.equal((html.match(/aria-sort=/g) || []).length, 11)
+    assert.equal((html.match(/<col /g) || []).length, 12)
+    assert.equal((html.match(/aria-sort=/g) || []).length, 12)
     assert.match(html, /table-fixed/)
     assert.match(html, /管理显示列/)
+    assert.match(html, /关联域名/)
+    assert.match(html, /q=domain\+%3D\+%22host\.example\.com%22&amp;generate=0/)
+    assert.match(html, /q=tls\.san\+%3D\+%22\*\.cert\.example\.com%22&amp;generate=0/)
+    assert.match(html, /provider\.example\.com/)
 
     // Tech chips render fully with icons. The "共N条" badge only appears when the
     // chips overflow the column, so at rest (SSR) it is absent.
