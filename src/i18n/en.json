@@ -265,6 +265,7 @@
   "Elasticsearch 查询耗时 {0} ms": "Elasticsearch query took {0} ms",
   "总耗时 {0} ms": "Total {0} ms",
   "ES 服务端 {0} ms": "ES server {0} ms",
+  "DNS耗时 {0} ms": "DNS time {0} ms",
   "ES 往返 {0} ms": "ES round-trip {0} ms",
   "情报标注 {0} ms": "Intel annotation {0} ms",
   "没有匹配的资产。": "No matching assets.",

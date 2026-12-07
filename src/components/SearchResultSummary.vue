@@ -11,11 +11,12 @@ const props = defineProps({
 
 const count = computed(() => props.total == null ? null : props.total.toLocaleString(locale.value))
 const rows = computed(() => {
-  const { took_ms, es_took_ms, es_wall_ms, intel_took_ms } = props.result ?? {}
+  const { took_ms, es_took_ms, es_wall_ms, dns_took_ms, intel_took_ms } = props.result ?? {}
   return [
     [took_ms, '总耗时 {0} ms'],
     [es_took_ms, 'ES 服务端 {0} ms'],
     [es_wall_ms, 'ES 往返 {0} ms'],
+    [dns_took_ms, 'DNS耗时 {0} ms'],
     [intel_took_ms, '情报标注 {0} ms'],
   ].filter(([value]) => value != null).map(([value, label]) => tr(label, [value]))
 })
