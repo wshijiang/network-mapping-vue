@@ -148,6 +148,7 @@ const examples = [
   'service = "smtps" AND tls.self_signed = true',
   'tls.not_after < "2026-10-01T00:00:00Z"',
   'domain = "www.example.com" AND port = 443',
+  'domain.suffix = "example.com" AND port = 443',
   'tag = "生产环境" AND NOT tag.kind = malicious',
   'tag.category = "运行环境" AND tag = "生产环境"',
   'has_endpoint(port = 80) AND has_endpoint(port = 443)',
@@ -156,7 +157,7 @@ const examples = [
 ]
 
 const supportedSyntax = tr("支持域名、AND、OR、NOT、括号、IN、标签及资产服务组合条件")
-const domainSyntax = tr('直接输入关键词，或 domain_asset.domain = "*.example.com" AND domain_asset.status = resolved')
+const domainSyntax = tr('直接输入关键词，或 domain.suffix = "example.com" AND status = resolved')
 const visibleTags = computed(() => tagCatalog.value.slice(0, 10))
 
 function openSyntaxDialog() {
@@ -665,6 +666,7 @@ onBeforeUnmount(() => {
         <div class="rounded-lg bg-base-200 p-3 space-y-2">
           <p class="font-medium">{{ tr("域名关联资产") }}</p>
           <code class="block rounded bg-base-300 px-2 py-1">domain = "www.example.com" AND port = 443</code>
+          <code class="block rounded bg-base-300 px-2 py-1">domain.suffix = "example.com" AND port = 443</code>
           <p class="text-xs opacity-70">{{ tr("域名会关联当前 A/AAAA 记录及 CNAME 链后返回对应的 IP 端点。") }}</p>
         </div>
         <div class="rounded-lg bg-base-200 p-3 space-y-2">

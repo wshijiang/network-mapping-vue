@@ -2,6 +2,7 @@
 const descriptions = new Map([
   ['ip', 'IP 地址'],
   ['domain', '域名'],
+  ['domain.suffix', '域名后缀'],
   ['asn', '自治系统编号'],
   ['isp', '网络运营商'],
   ['org', '自治系统组织'],

@@ -10,6 +10,7 @@ test('shows history for empty input and complete search expressions', () => {
     'PORT = 443', 'port:443', 'ip:2001:db8::1', 'tag:"生产环境"', 'banner~"nginx"', 'service !~ http',
     String.raw`banner ~ 'foo \' AND bar'`,
     'dns.domain = "example.com" AND (port = 443 OR port = 80)',
+    'domain.suffix = "example.com" AND port = 443', 'domain.suffix:example.com',
     'NOT EXISTS(banner) OR banner EXISTS', 'has_endpoint(port IN (80, 443,))',
     'country_code NOT IN (CN, US)', 'tls.not_after < "2026-10-01T00:00:00Z"',
   ]) {
@@ -45,6 +46,7 @@ test('suggests the available operators for each field, including aliases', () =>
   const cases = [
     ['banner', ['=', '!=', '~', '!~', 'IN', 'NOT IN', 'EXISTS']],
     ['dns.domain', ['=', '!=', '~', '!~', 'IN', 'NOT IN']],
+    ['domain.suffix', ['=', '!=', 'IN', 'NOT IN']],
     ['port', ['=', '!=', '>', '>=', '<', '<=', 'IN', 'NOT IN', 'EXISTS']],
     ['service.os.score', ['=', '!=', '>', '>=', '<', '<=', 'IN', 'NOT IN', 'EXISTS']],
     ['tls.not_after', ['=', '!=', '>', '>=', '<', '<=', 'EXISTS']],
@@ -115,7 +117,7 @@ test('flags unfamiliar fields and malformed expressions immediately', () => {
     'port = 443 && service = https', 'port = 443 service = https',
     'port = 443)', 'has_endpoint()', 'EXISTS(banner:foo)',
     '192.0.2.10/33', 'port ~ 443', 'banner > nginx', 'tls.self_signed IN true', 'tls.not_after IN now',
-    'web.tech !~ nginx', 'EXISTS(dns.domain)', 'domain EXISTS',
+    'web.tech !~ nginx', 'EXISTS(dns.domain)', 'domain EXISTS', 'EXISTS(domain.suffix)', 'domain.suffix ~ example.com',
   ]) {
     assert.equal(getSearchSyntaxHint(query).message, '无法识别的语法', query)
   }

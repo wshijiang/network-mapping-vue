@@ -14,9 +14,10 @@ const exactSetOperators = [...equalityOperators, ...setOperators]
 const operatorsByField = new Map([
   ...['port', 'tag.id', 'os.score'].map((field) => [field, numericOperators]),
   ...['first_seen', 'last_seen', 'tls.not_before', 'tls.not_after'].map((field) => [field, timeOperators]),
-  ...['ip', 'tech', 'product'].map((field) => [field, exactSetOperators]),
+  ...['ip', 'domain.suffix', 'tech', 'product'].map((field) => [field, exactSetOperators]),
   ['tls.self_signed', equalityOperators],
 ])
+const fieldsWithoutExists = new Set(['domain', 'domain.suffix'])
 const logicalOperators = ['AND', 'OR']
 const operatorDescriptions = new Map([
   ['=', '{0}等于'], ['!=', '{0}不等于'], ['~', '{0}包含'], ['!~', '{0}不包含'],
@@ -157,12 +158,12 @@ export function getSearchSyntaxHint(query, { includeValuePrefixes = false } = {}
     if (word) {
       const colon = inPredicate ? word.indexOf(':') : -1
       const field = canonicalSearchField(colon === -1 ? word : word.slice(0, colon))
-      if (searchFieldDescription(field) && (inPredicate || field !== 'domain')) {
+      if (searchFieldDescription(field) && (inPredicate || !fieldsWithoutExists.has(field))) {
         position++
         return { field, colon }
       }
       if (token.atEnd) {
-        const matches = searchFieldNames.filter((name) => name.startsWith(word) && (inPredicate || canonicalSearchField(name) !== 'domain'))
+        const matches = searchFieldNames.filter((name) => name.startsWith(word) && (inPredicate || !fieldsWithoutExists.has(canonicalSearchField(name))))
         if (inPredicate) matches.push(...conditionKeywords.filter((keyword) => keyword.startsWith(token.key)))
         if (matches.length) throw new SyntaxHint('请补全搜索字段或关键字', suggestAt(token.start, matches.slice(0, 6)))
       }
@@ -205,7 +206,7 @@ export function getSearchSyntaxHint(query, { includeValuePrefixes = false } = {}
         return
       }
       const operators = [...(operatorsByField.get(field) ?? textOperators)]
-      if (field !== 'domain') operators.push('EXISTS')
+      if (!fieldsWithoutExists.has(field)) operators.push('EXISTS')
       const labels = operators.map(operatorLabel).map((operator) => ({ text: `${fieldToken.text} ${operator}`, operator }))
       labels.push({ text: `${fieldToken.text}:`, operator: ':' })
       const operator = expect(operators, '请输入运算符', { labels, start: fieldToken.start, field })

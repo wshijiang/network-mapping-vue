@@ -373,7 +373,7 @@ onBeforeUnmount(() => { disposed = true; requests.abort() })
             <form class="flex flex-wrap items-end gap-2" @submit.prevent="search">
               <label class="input input-bordered input-sm min-w-64 grow font-mono">
                 <Search class="size-4 opacity-50" />
-                <input v-model="filters.query" type="search" :aria-label="tr('域名资产查询')" :placeholder="tr('admin 或 domain = &quot;*.example.com&quot; AND confidence >= 60')" />
+                <input v-model="filters.query" type="search" :aria-label="tr('域名资产查询')" :placeholder="tr('admin 或 domain.suffix = &quot;example.com&quot; AND confidence >= 60')" />
               </label>
               <select v-model="filters.status" class="select select-bordered select-sm w-auto" :aria-label="tr('状态')"><option value="">{{ tr('全部状态') }}</option><option v-for="(label, key) in assetStatuses" :key="key" :value="key">{{ label }}</option></select>
               <select v-model="filters.source" class="select select-bordered select-sm w-auto" :aria-label="tr('来源')"><option value="">{{ tr('全部来源') }}</option><option v-for="(label, key) in assetSources" :key="key" :value="key">{{ label }}</option></select>
@@ -390,7 +390,7 @@ onBeforeUnmount(() => { disposed = true; requests.abort() })
               <div class="collapse-content space-y-1 opacity-80">
                 <p>{{ tr('字段：domain、suffix、label、status、source、confidence、depth、first_seen、last_seen、last_resolved、ip、cname、authorized。') }}</p>
                 <p>{{ tr('操作符：= != ~（包含）!~ > >= < <= IN (…) NOT IN、EXISTS(字段)，用 AND / OR / NOT 与括号组合；直接输入关键词按域名包含匹配。') }}</p>
-                <p class="font-mono">domain = "*.example.com" AND status = resolved · ip = 203.0.113.0/24 · first_seen >= now-7d · source IN (ct_crtsh, local_inventory)</p>
+                <p class="font-mono">domain.suffix = "example.com" AND status = resolved · ip = 203.0.113.0/24 · first_seen >= now-7d · source IN (ct_crtsh, local_inventory)</p>
               </div>
             </div>
             <div v-if="assetsError" class="alert alert-error alert-soft text-sm" role="alert">{{ assetsError }}</div>
