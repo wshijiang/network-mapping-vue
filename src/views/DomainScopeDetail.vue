@@ -54,6 +54,13 @@ const form = ref(null), formErrors = ref([]), resolvers = ref([])
 const runModules = ref(passiveModules.filter(module => module !== 'federation'))
 // Related roots tab state.
 const roots = ref([]), rootsInfo = ref(null), rootsLoading = ref(false), rootStatus = ref('')
+const rootsPage = ref(1), runsPage = ref(1)
+const pageSize = 20
+const pagedRoots = computed(() => roots.value.slice((rootsPage.value - 1) * pageSize, rootsPage.value * pageSize))
+const pagedRuns = computed(() => runs.value.slice((runsPage.value - 1) * pageSize, runsPage.value * pageSize))
+watch(roots, value => { rootsPage.value = Math.min(rootsPage.value, Math.max(1, Math.ceil(value.length / pageSize))) })
+watch(runs, value => { runsPage.value = Math.min(runsPage.value, Math.max(1, Math.ceil(value.length / pageSize))) })
+watch(rootStatus, () => { rootsPage.value = 1 })
 const wordlists = ref([]), wordlistName = ref(''), wordlistInput = ref(null)
 
 const canManage = computed(() => Boolean(scope.value?.can_manage))
@@ -465,7 +472,7 @@ onBeforeUnmount(() => { disposed = true; requests.abort() })
               <table class="table table-sm table-zebra">
                 <thead><tr><th>{{ tr('根域') }}</th><th>{{ tr('关系') }}</th><th>{{ tr('依据') }}</th><th>{{ tr('状态') }}</th><th>{{ tr('更新时间') }}</th><th v-if="canManage"></th></tr></thead>
                 <tbody>
-                  <tr v-for="root in roots" :key="root.root">
+                  <tr v-for="root in pagedRoots" :key="root.root">
                     <td class="font-mono text-sm">{{ root.root }}<span v-if="root.passive_only" class="badge badge-ghost badge-xs ml-1">{{ tr('仅被动') }}</span></td>
                     <td><span class="badge badge-sm badge-soft" :class="root.strong ? 'badge-success' : 'badge-ghost'">{{ root.strong ? tr('强') : tr('弱') }}</span><span class="ml-1 text-xs opacity-60">{{ tr('深度 {0}', [root.depth]) }}</span></td>
                     <td class="max-w-md text-xs">
@@ -487,6 +494,13 @@ onBeforeUnmount(() => { disposed = true; requests.abort() })
                   </tr>
                 </tbody>
               </table>
+            </div>
+            <div v-if="roots.length > pageSize" class="flex items-center justify-between text-sm">
+              <span>{{ tr('第 {0} 页', [rootsPage]) }} · {{ tr('共 {0} 个', [roots.length]) }}</span>
+              <div class="join">
+                <button type="button" class="btn btn-sm join-item" :disabled="rootsPage <= 1" @click="rootsPage--">{{ tr('上一页') }}</button>
+                <button type="button" class="btn btn-sm join-item" :disabled="rootsPage * pageSize >= roots.length" @click="rootsPage++">{{ tr('下一页') }}</button>
+              </div>
             </div>
           </section>
 
@@ -535,7 +549,7 @@ onBeforeUnmount(() => { disposed = true; requests.abort() })
               <table class="table table-sm table-zebra">
                 <thead><tr><th>{{ tr('模块') }}</th><th>{{ tr('种子') }}</th><th>{{ tr('触发') }}</th><th>{{ tr('状态') }}</th><th class="text-right">{{ tr('发现') }}</th><th class="text-right">{{ tr('新增') }}</th><th>{{ tr('原因') }}</th><th>{{ tr('时间') }}</th></tr></thead>
                 <tbody>
-                  <tr v-for="run in runs" :key="run.id">
+                  <tr v-for="run in pagedRuns" :key="run.id">
                     <td>{{ moduleLabels[run.module] || run.module }}</td>
                     <td class="font-mono text-xs">{{ run.seed === '*' ? tr('全部种子') : run.seed }}</td>
                     <td class="text-xs">{{ run.trigger === 'manual' ? tr('手动') : tr('调度') }}</td>
@@ -556,6 +570,13 @@ onBeforeUnmount(() => { disposed = true; requests.abort() })
                   <tr v-if="!runs.length"><td colspan="8" class="text-center opacity-60">{{ tr('暂无运行记录') }}</td></tr>
                 </tbody>
               </table>
+            </div>
+            <div v-if="runs.length > pageSize" class="flex items-center justify-between text-sm">
+              <span>{{ tr('第 {0} 页', [runsPage]) }} · {{ tr('共 {0} 个', [runs.length]) }}</span>
+              <div class="join">
+                <button type="button" class="btn btn-sm join-item" :disabled="runsPage <= 1" @click="runsPage--">{{ tr('上一页') }}</button>
+                <button type="button" class="btn btn-sm join-item" :disabled="runsPage * pageSize >= runs.length" @click="runsPage++">{{ tr('下一页') }}</button>
+              </div>
             </div>
           </section>
 

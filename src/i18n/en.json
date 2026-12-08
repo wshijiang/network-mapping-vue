@@ -5580,6 +5580,7 @@
   "查询语法": "Query syntax",
   "字段：domain、suffix、label、status、source、confidence、depth、first_seen、last_seen、last_resolved、ip、cname、authorized。": "Fields: domain, suffix, label, status, source, confidence, depth, first_seen, last_seen, last_resolved, ip, cname, authorized.",
   "操作符：= != ~（包含）!~ > >= < <= IN (…) NOT IN、EXISTS(字段)，用 AND / OR / NOT 与括号组合；直接输入关键词按域名包含匹配。": "Operators: = != ~ (contains) !~ > >= < <= IN (…) NOT IN, EXISTS(field); combine with AND / OR / NOT and parentheses. A bare keyword matches domains containing it.",
+  "共 {0} 个": "{0} total",
   "共 {0} 个匹配": "{0} matches",
   "已选 {0}": "{0} selected",
   "重新解析（{0}/500）": "Resolve again ({0}/500)",

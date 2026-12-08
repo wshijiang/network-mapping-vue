@@ -173,7 +173,7 @@ const budgetFields = [
       </div>
       <div v-if="form.included_roots?.length" class="text-sm">
         <span class="opacity-70">{{ tr('已纳入的关联根域：') }}</span>
-        <span v-for="root in form.included_roots" :key="root" class="badge badge-outline badge-sm ml-1 font-mono">{{ root }}</span>
+        <span class="font-mono">{{ form.included_roots.slice(0, 2).join(', ') }}{{ form.included_roots.length > 2 ? '…' : '' }}</span> <span class="opacity-70">{{ tr('共 {0} 个', [form.included_roots.length]) }}</span>
       </div>
     </template>
 
