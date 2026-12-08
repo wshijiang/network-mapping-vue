@@ -8,6 +8,8 @@ import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import http from '@/utils/http'
 import { discoveryReason } from '@/utils/domainDiscovery'
 
+const props = defineProps({ guardUnsavedChanges: { type: Boolean, default: true } })
+const emit = defineEmits(['dirty'])
 const isAdmin = inject('isAdmin', ref(false))
 const formFieldId = useId()
 const confirmDialog = ref(null)
@@ -136,8 +138,10 @@ async function clearCredentials() {
   }
 }
 
-useUnsavedChanges(hasUnsavedChanges, save, confirmDialog)
+if (props.guardUnsavedChanges) useUnsavedChanges(hasUnsavedChanges, save, confirmDialog)
+watch(hasUnsavedChanges, (value) => emit('dirty', value), { immediate: true })
 watch(isAdmin, (value) => { if (value) load() }, { immediate: true })
+defineExpose({ save })
 </script>
 
 <template>

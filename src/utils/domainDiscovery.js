@@ -31,6 +31,9 @@ export function truncationLabel(code) {
     certificate_names: tr('已达到证书 SAN 名称上限。'),
     certificates: tr('已达到证书记录上限。'),
     source_rows: tr('已达到来源记录处理上限。'),
+    source_response: discoveryReason('source_too_large'),
+    certificate_downloads: tr('已达到完整证书下载数量上限。'),
+    certificate_response: tr('部分证书超过单张下载大小上限。'),
   }[code]
 }
 export function canVerify(candidate, excluded = [], submitted = []) {

@@ -6,6 +6,7 @@ import AppAlert from '@/components/AppAlert.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import GeneralSettings from '@/components/GeneralSettings.vue'
 import NetworkProxySettings from '@/components/NetworkProxySettings.vue'
+import DomainDiscoveryProxyCard from '@/views/DomainDiscoveryProxyCard.vue'
 import ConfigCheckPanel from '@/components/ConfigCheckPanel.vue'
 import SseConnectionSettings from '@/components/SseConnectionSettings.vue'
 import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
@@ -20,6 +21,8 @@ const sseSettings = ref(null)
 const sseDirty = ref(false)
 const networkProxy = ref(null)
 const networkProxyDirty = ref(false)
+const domainDiscoveryProxy = ref(null)
+const domainDiscoveryProxyDirty = ref(false)
 
 const listenConfig = ref({
   host: '',
@@ -120,8 +123,8 @@ const hasUnsavedChanges = computed(() => (
   generalDirty.value
   ||
   networkProxyDirty.value
-  ||
-  showSecuritySave.value
+  || domainDiscoveryProxyDirty.value
+  || showSecuritySave.value
   || showSessionSave.value
   || showTrustedProxySave.value
   || (isAdmin.value && sseDirty.value)
@@ -338,6 +341,7 @@ async function saveTrustedProxySettings() {
 async function saveAllSettings() {
   if (generalDirty.value && !await generalSettings.value?.save()) return false
   if (networkProxyDirty.value && !await networkProxy.value?.save()) return false
+  if (domainDiscoveryProxyDirty.value && !await domainDiscoveryProxy.value?.save()) return false
   if (showSecuritySave.value) saveSecurityConfig()
   if (showSessionSave.value && !await saveSessionSettings()) return false
   if (showTrustedProxySave.value && !await saveTrustedProxySettings()) return false
@@ -380,6 +384,7 @@ onMounted(() => {
       <ConfigCheckPanel endpoint="/api/config/check" />
       <GeneralSettings ref="generalSettings" @dirty="generalDirty = $event" />
       <NetworkProxySettings v-if="isAdmin" ref="networkProxy" @dirty="networkProxyDirty = $event" />
+      <DomainDiscoveryProxyCard v-if="isAdmin" ref="domainDiscoveryProxy" :guard-unsaved-changes="false" @dirty="domainDiscoveryProxyDirty = $event" />
       <div class="card bg-base-100 card-border border-base-300 p-4">
         <div class="mb-3 flex items-start justify-between gap-3">
           <div>
