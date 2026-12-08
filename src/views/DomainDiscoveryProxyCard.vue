@@ -4,11 +4,9 @@ import { computed, inject, ref, useId, watch } from 'vue'
 import AppAlert from '@/components/AppAlert.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { formatDateTime } from '../i18n/time.js'
-import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import http from '@/utils/http'
 import { discoveryReason } from '@/utils/domainDiscovery'
 
-const props = defineProps({ guardUnsavedChanges: { type: Boolean, default: true } })
 const emit = defineEmits(['dirty'])
 const isAdmin = inject('isAdmin', ref(false))
 const formFieldId = useId()
@@ -138,7 +136,6 @@ async function clearCredentials() {
   }
 }
 
-if (props.guardUnsavedChanges) useUnsavedChanges(hasUnsavedChanges, save, confirmDialog)
 watch(hasUnsavedChanges, (value) => emit('dirty', value), { immediate: true })
 watch(isAdmin, (value) => { if (value) load() }, { immediate: true })
 defineExpose({ save })

@@ -21,6 +21,7 @@
   "证书 SAN 名称上限必须大于或等于发现名称上限。": "The certificate SAN name limit must be at least the discovery name limit.",
   "默认值 {0}": "Default {0}",
   "新领取的发现作业和新处理的技术证据使用最新设置。": "The latest settings apply when a discovery job starts or technology evidence is processed.",
+  "新领取的发现作业使用保存后的设置。": "Saved settings apply when a discovery job starts.",
   "载入默认值": "Load defaults",
   "检查启动时使用的 TOML 或环境变量。修改启动配置后需重启对应进程。": "Inspect the TOML or environment variables used at startup. Restart the process after changing startup settings.",
   "原生部署": "Native deployment",

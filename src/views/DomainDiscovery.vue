@@ -1,19 +1,25 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Plus, Play, Settings2, Trash2, EllipsisVertical } from '@lucide/vue'
 import { tr } from '@/i18n'
 import { formatDateTime } from '@/i18n/time.js'
 import http from '@/utils/http'
 import { useResourceEvents } from '@/composables/useResourceEvents.js'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import DomainScopeForm from '@/components/DomainScopeForm.vue'
 import DomainQuickDiscovery from '@/components/DomainQuickDiscovery.vue'
+import DomainDiscoverySettings from './DomainDiscoverySettings.vue'
 import { defaultScopeForm, formToPayload, scopeError, scopeModes, validateScopeForm } from '@/utils/domainScope.js'
 
 const route = useRoute(), router = useRouter()
 const tab = ref(route.params.domain ? 'quick' : 'scopes')
+const isAdmin = inject('isAdmin', ref(false))
+const settingsVisited = ref(false)
+const discoverySettings = ref(null)
+const settingsDirty = ref(false)
 const scopes = ref([]), canManage = ref(false), assetsAvailable = ref(true)
 const loading = ref(true), error = ref(''), notice = ref(''), busy = ref(false)
 const search = ref(''), modeFilter = ref('')
@@ -108,7 +114,19 @@ function seedSummary(scope) {
   return { first: items.slice(0, 2).join('、'), more: Math.max(0, items.length - 2) }
 }
 
+function openSettings() {
+  settingsVisited.value = true
+  tab.value = 'settings'
+}
+
 watch(() => route.params.domain, domain => { if (domain) tab.value = 'quick' })
+watch(isAdmin, value => {
+  if (value) return
+  if (tab.value === 'settings') tab.value = 'scopes'
+  settingsVisited.value = false
+  settingsDirty.value = false
+})
+useUnsavedChanges(settingsDirty, () => discoverySettings.value?.save(), confirmDialog)
 useResourceEvents('/api/domain-scopes/events', load)
 onMounted(load)
 onBeforeUnmount(() => { disposed = true; requests.abort() })
@@ -128,11 +146,12 @@ onBeforeUnmount(() => { disposed = true; requests.abort() })
     <div role="tablist" class="tabs tabs-border">
       <button type="button" role="tab" class="tab" :class="{ 'tab-active': tab === 'scopes' }" :aria-selected="tab === 'scopes'" @click="tab = 'scopes'">{{ tr('发现范围') }}</button>
       <button v-if="canManage" type="button" role="tab" class="tab" :class="{ 'tab-active': tab === 'quick' }" :aria-selected="tab === 'quick'" @click="tab = 'quick'">{{ tr('快速查询') }}</button>
+      <button v-if="isAdmin" id="domain-discovery-settings-tab" type="button" role="tab" class="tab" :class="{ 'tab-active': tab === 'settings' }" :aria-selected="tab === 'settings'" aria-controls="domain-discovery-settings" @click="openSettings">{{ tr('设置') }}</button>
     </div>
 
     <DomainQuickDiscovery v-if="tab === 'quick'" />
 
-    <template v-else>
+    <template v-else-if="tab === 'scopes'">
       <div v-if="error" class="alert alert-error alert-soft" role="alert">{{ error }}</div>
       <div v-if="notice" class="alert alert-info alert-soft" role="status">{{ notice }}</div>
       <div v-if="!assetsAvailable && scopes.length" class="alert alert-warning alert-soft text-sm" role="status">{{ tr('域名资产存储（Elasticsearch）暂不可用，资产数量无法显示。') }}</div>
@@ -186,6 +205,16 @@ onBeforeUnmount(() => { disposed = true; requests.abort() })
         </div>
       </section>
     </template>
+
+    <DomainDiscoverySettings
+      v-if="isAdmin && settingsVisited"
+      v-show="tab === 'settings'"
+      id="domain-discovery-settings"
+      ref="discoverySettings"
+      role="tabpanel"
+      aria-labelledby="domain-discovery-settings-tab"
+      @dirty="settingsDirty = $event"
+    />
 
     <dialog ref="createDialog" class="modal">
       <div class="modal-box max-w-4xl space-y-4">

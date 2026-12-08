@@ -39,10 +39,6 @@ const namespaceGroups = [
 const limitFields = [
   { key: 'discovery_names', min: 1, max: 20000, initial: 10000, get label() { return tr('每次发现名称数') } },
   { key: 'certificate_names', min: 1, max: 40000, initial: 20000, get label() { return tr('每份快照的证书 SAN 名称数') } },
-  { key: 'ct_response_mib', min: 1, max: 64, initial: 32, get label() { return tr('单次 crt.sh JSON 响应（MiB）') } },
-  { key: 'ct_source_rows', min: 1, max: 100000, initial: 50000, get label() { return tr('单次 crt.sh 响应处理行数') } },
-  { key: 'ct_certificates', min: 1, max: 2000, initial: 1000, get label() { return tr('每份快照的证书记录数') } },
-  { key: 'ct_concurrency', min: 1, max: 16, initial: 8, get label() { return tr('每个作业的 crt.sh 请求并发数') } },
   { key: 'evidence_excerpt_bytes', min: 128, max: 4096, initial: 1024, get label() { return tr('单条技术证据摘录（字节）') } },
 ]
 
@@ -200,10 +196,17 @@ function documentFor(namespace) {
   if (namespace === 'domain_discovery') {
     return { ...settings.domain_discovery, shared_infrastructure: linesToList(cidrText.domainShared) }
   }
+  if (namespace === 'discovery_evidence_limits') {
+    return { ...savedDocuments[namespace], ...settings[namespace] }
+  }
   return clone(settings[namespace])
 }
 
 function loadDraft(namespace, document) {
+  if (namespace === 'discovery_evidence_limits') {
+    settings[namespace] = Object.fromEntries(limitFields.map(({ key, initial }) => [key, document[key] ?? initial]))
+    return
+  }
   settings[namespace] = namespace === 'monitor' ? normalizeMonitor({ ...clone(defaults.monitor), ...clone(document) }) : { ...clone(defaults[namespace]), ...clone(document) }
   if (namespace === 'automatic_target') {
     settings.automatic_target.search_generation = { ...clone(defaults.automatic_target.search_generation), ...clone(document.search_generation || {}) }
@@ -224,7 +227,9 @@ function loadDraft(namespace, document) {
 function applyDocument(namespace, document, revision) {
   loadDraft(namespace, document)
   revisions[namespace] = revision
-  savedDocuments[namespace] = documentFor(namespace)
+  savedDocuments[namespace] = namespace === 'discovery_evidence_limits'
+    ? { ...clone(document), ...settings[namespace] }
+    : documentFor(namespace)
   changeReasons[namespace] = ''
   delete conflicts[namespace]
 }
@@ -873,7 +878,7 @@ onMounted(loadAll)
               <fieldset v-for="field in limitFields" :key="field.key" class="fieldset min-w-0">
                 <legend class="fieldset-legend"><label :for="`limits-${field.key}`">{{ field.label }}</label></legend>
                 <input :id="`limits-${field.key}`" v-model.number="settings.discovery_evidence_limits[field.key]" type="number" :min="field.min" :max="field.max" step="1" class="input input-bordered" />
-                <p class="label">{{ tr('范围 {0}–{1}，默认值 {2}', [field.min, field.max, field.initial]) }}</p>
+                <p class="label">{{ tr('默认值 {0}', [field.initial]) }}</p>
               </fieldset>
             </div>
             <p class="text-xs opacity-60">{{ tr('新领取的发现作业和新处理的技术证据使用最新设置。') }}</p>
