@@ -59,6 +59,16 @@ const wordlists = ref([]), wordlistName = ref(''), wordlistInput = ref(null)
 const canManage = computed(() => Boolean(scope.value?.can_manage))
 const rootInclusionLabel = computed(() => rootInclusionModes[scope.value?.config?.root_inclusion] || '')
 const resolving = computed(() => ['resolve', 'scan'].includes(scope.value?.config?.mode))
+const dnsResolutionWarning = computed(() => {
+  switch (scope.value?.dns_resolution_blocker) {
+    case 'scope_disabled': return tr('该范围已停用，DNS 解析任务暂停调度。')
+    case 'maintenance': return tr('系统正在维护，DNS 解析任务暂停调度。')
+    case 'discovery_disabled': return tr('域名发现全局调度已关闭，DNS 解析任务暂停调度。')
+    case 'resolver_unavailable': return tr('该范围配置的 DNS 解析器不可用，DNS 解析任务暂停调度。')
+    case 'no_dns_scanner': return tr('当前没有可为该范围接单的在线 DNS 扫描器，候选域名正在等待验证。')
+    default: return ''
+  }
+})
 const moduleLabels = computed(() => Object.fromEntries(scopeModules.map(module => [module, assetSources[module]])))
 const pendingRoots = computed(() => roots.value.filter(root => root.status === 'pending').length)
 const page = computed(() => cursors.value.length)
@@ -184,8 +194,9 @@ async function resolveSelected() {
   busy.value = true
   try {
     const { data } = await http.post(`/api/domain-scopes/${id.value}/assets/resolve`, { domains: selected.value }, { signal: requests.signal })
-    notice.value = tr('已将 {0} 个域名加入解析队列。', [data.data.queued])
+    notice.value = tr('已将 {0} 个域名标记为待解析。', [data.data.queued])
     selected.value = []
+    await loadScope()
   } catch (e) { fail(e) } finally { busy.value = false }
 }
 
@@ -304,6 +315,7 @@ onBeforeUnmount(() => { disposed = true; requests.abort() })
 
         <div v-if="error" class="alert alert-error alert-soft" role="alert">{{ error }}</div>
         <div v-if="notice" class="alert alert-info alert-soft" role="status">{{ notice }}<button type="button" class="btn btn-ghost btn-xs ml-auto" :aria-label="tr('关闭')" @click="notice = ''"><X class="size-3.5" /></button></div>
+        <div v-if="dnsResolutionWarning" class="alert alert-warning alert-soft text-sm" role="status">{{ dnsResolutionWarning }}</div>
         <div v-if="scope?.config.mode === 'scan' && !scope.port_follow_up_enabled" class="alert alert-warning alert-soft text-sm" role="status">{{ tr('平台「DNS 后续扫描」策略未开启，端口扫描不会执行。请管理员在运行时设置中开启并配置授权网段。') }}</div>
         <div v-if="scope?.legacy" class="alert alert-info alert-soft text-sm" role="status">{{ tr('该范围由旧版「自动域名发现」配置迁移而来。') }}</div>
 
@@ -363,7 +375,7 @@ onBeforeUnmount(() => { disposed = true; requests.abort() })
                     <hr v-if="index < Math.min(scope.activity.recent_tasks.length, 6) - 1" />
                   </li>
                 </ul>
-                <p v-else class="text-sm opacity-60">{{ resolving ? tr('等待调度生成解析任务。') : tr('当前模式不生成扫描任务。') }}</p>
+                <p v-else-if="!dnsResolutionWarning" class="text-sm opacity-60">{{ resolving ? tr('等待调度生成解析任务。') : tr('当前模式不生成扫描任务。') }}</p>
               </div>
             </div>
           </section>
