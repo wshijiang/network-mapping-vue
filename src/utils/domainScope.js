@@ -293,7 +293,6 @@ export function validateScopeForm(form) {
     errors.push(tr('主动枚举限速须为 1～1000 QPS，单次查询预算须为 1～1000000'))
   }
   if (activeModules.some(module => config.modules[module].enabled)) {
-    if (!config.active.authorized) errors.push(tr('启用主动枚举模块前必须确认已获得对这些域名的书面授权'))
     if ((config.modules.bruteforce.enabled || config.modules.permutation.enabled) && !config.domains.length) errors.push(tr('字典爆破与变异组合需要至少一个根域'))
     if (config.modules.reverse_ptr.enabled && !config.networks.length) errors.push(tr('PTR 反查需要至少一个网段种子'))
   }

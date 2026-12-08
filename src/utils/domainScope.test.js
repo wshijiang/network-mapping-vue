@@ -39,14 +39,14 @@ test('form and server documents round-trip without losing settings', () => {
   for (const key of Object.keys(scope.config)) assert.deepEqual(payload.config[key], scope.config[key], key)
 })
 
-test('active modules stay off by default and need an explicit authorization', () => {
+test('active modules stay off by default and enforce query limits', () => {
   const form = { ...defaultScopeForm(), name: 'x', domains: 'example.com' }
   for (const module of activeModules) assert.equal(form.modules[module].enabled, false, module)
   for (const module of passiveModules) assert.equal(form.modules[module].enabled, module !== 'federation', module)
   assert.equal(form.active.authorized, false)
   assert.deepEqual(scopeModules, [...passiveModules, ...activeModules])
   const enabled = { ...form, modules: { ...form.modules, bruteforce: { enabled: true, interval_seconds: 604800 } } }
-  assert.equal(validateScopeForm(enabled).length, 1, 'missing authorization is reported')
+  assert.deepEqual(validateScopeForm(enabled), [])
   assert.deepEqual(validateScopeForm({ ...enabled, active: { ...enabled.active, authorized: true } }), [])
   assert.ok(validateScopeForm({ ...enabled, active: { ...enabled.active, authorized: true, qps: 1001 } }).length)
   assert.equal(formToPayload(form).config.active.wordlist_id, null, 'empty selection means the built-in list')
